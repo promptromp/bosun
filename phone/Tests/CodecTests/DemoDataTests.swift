@@ -94,7 +94,7 @@ final class DemoDataTests: XCTestCase {
     XCTAssertEqual(activity("Home").map(\.window), ["api", "orchestrator", "web"])
     XCTAssertEqual(activity("Home").map(\.state), [.waiting, .working, .idle])
     XCTAssertEqual(activity("Home")[1].doing, "planning the release")
-    XCTAssertEqual(activity("Work").map(\.state), [.waiting, .working])
+    XCTAssertEqual(activity("Work").map(\.state), [.waiting, .working, .exited])
     XCTAssertEqual(activity("Work")[1].doing, "running the tests")
     XCTAssertEqual(activity("Lab").map(\.window), ["orchestrator"])
     for name in ["Cabin", "Studio", "Attic"] { XCTAssertEqual(activity(name), [], name) }

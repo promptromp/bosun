@@ -921,7 +921,7 @@ function windowCard(w) {
     el("div", { className: "card-head" }, el("h3", {}, `@${w.name}`), statusBadge(w.state)),
     pairs([
       ["kind", w.kind],
-      ["status", agent ? `${agent.status} ${since}`.trim() : w.state],
+      ["status", agent ? `${agent.status} ${since}`.trim() : w.exit || w.state],
       ["model", model],
       ["agent", agent ? [agent.harness || "", agent.version ? ` v${agent.version}` : "", agent.name ? ` ${agent.name}` : ""].join("") : ""],
       ["folder", w.dir ? el("span", { className: "dir mono" }, w.dir) : ""],

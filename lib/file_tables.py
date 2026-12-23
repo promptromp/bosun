@@ -117,7 +117,8 @@ STATE_FILES = (
     ("setup-waits-*.txt", WORKING),  # a sign-in the morning's setup waits for you on (bosun status --json)
     ("setup-steps-*.json", WORKING),  # each setup step's last outcome (lib/setup_steps.py; bosun context)
     (".setup-steps-*.json.*", WORKING),  # what writing it left, cut short
-    # what each window was launched with (lib/launch_record.py), and a launch's last error (<window>.error)
+    # what each window was launched with (lib/launch_record.py), a launch's last error (<window>.error)
+    # and its agent's exit (<window>.exit, lib/agent_exit.py)
     ("launches", WORKING),
     ("logs", WORKING),
     ("login.json", WORKING),

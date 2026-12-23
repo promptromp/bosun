@@ -10,7 +10,9 @@
 # `agent`: which one (`harness`), its pid, status (and when it last changed), what a waiting one waits at
 # (`waitingFor`, as its record says), version, session id, name and transcript path. An agent that has run
 # for a while without a session (on its folder trust, sign-in or first-run screen) is listed waiting at its
-# start screen, with no session (`waitingFor`: start screen; agent_files.start_screen).
+# start screen, with no session (`waitingFor`: start screen; agent_files.start_screen). A window whose agent is gone
+# says when it exited and with which status, or that bosun stopped it, if that was recorded (`exit`; null otherwise,
+# and while an agent runs).
 #   --json  one JSON array instead of the table (what `bosun learn` and `console` read)
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
@@ -43,8 +45,9 @@ harness_of() { # <name> <configured harness or ->
 
 # One window as a JSON object: name, kind, dir, model, effort, harness (configured), window (exists), agent
 # (what runs in it, or null).
+# exit: how the last agent of a window that has none now exited, if it was recorded (lib/agent_exit.py), or null.
 window_json() { # <name> <dir> <kind> <model> <effort> <harness>
-  local pane_pid agent_pid described="null" exists=false
+  local pane_pid agent_pid described="null" exited="null" exists=false
   pane_pid="$(awk -F'\t' -v name="$1" '$1 == name { print $3; exit }' <<<"$live")"
   if [ -n "$pane_pid" ]; then
     exists=true
@@ -54,12 +57,15 @@ window_json() { # <name> <dir> <kind> <model> <effort> <harness>
       # the configured harness (window_specs: the orchestrator's, sessions.yml's or BOSUN_HARNESS); the
       # check-in window's "-" names none
       described="$(agent_state starting "$(harness_of "$1" "$6")" "$agent_pid")"
+    else
+      exited="$(agent_exit show "$1" 2>/dev/null)"
     fi
   fi
   jq -cn --arg name "$1" --arg dir "$2" --arg kind "$3" --arg model "$4" --arg effort "$5" --arg harness "$6" \
     --arg conversation "$(expected_session_name "$1")" --argjson exists "$exists" --argjson agent "${described:-null}" \
+    --argjson exited "${exited:-null}" \
     '{name: $name, kind: $kind, dir: $dir, model: $model, effort: $effort, harness: $harness,
-      conversation: $conversation, window: $exists, agent: $agent}'
+      conversation: $conversation, window: $exists, agent: $agent, exit: $exited}'
 }
 
 windows_json() {
@@ -81,8 +87,8 @@ if [ "$JSON" = "1" ]; then
 fi
 jq -r '.[] | [.name, .kind,
     (if .agent then "\(.agent.harness):\(.agent.status // "?")" elif .window then "no-agent" else "no-window" end),
-    (.agent.sessionId // "-"), (.agent.transcript // "-")] | @tsv' <<<"$all" |
-  while IFS=$'\t' read -r name kind state session transcript; do
+    (.agent.sessionId // "-"), (.agent.transcript // "-"), (.exit.text // "")] | @tsv' <<<"$all" |
+  while IFS=$'\t' read -r name kind state session transcript gone; do
     case "$state" in *:*) state="${state%%:*}:$(agent_status_label "${state#*:}")" ;; esac
-    printf '%-24s %-13s %-13s %-37s %s\n' "$name" "$kind" "$state" "$session" "$transcript"
+    printf '%-24s %-13s %-13s %-37s %s%s\n' "$name" "$kind" "$state" "$session" "$transcript" "${gone:+  ($gone)}"
   done

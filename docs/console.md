@@ -57,7 +57,7 @@ down to a narrow window, and refreshes when the ledger changes (checked every 15
 <summary>Sessions and Health</summary>
 
 A card per window (`bosun sessions --json`): its kind, folder, model and effort, its agent's status (idle, busy,
-shell, waiting) and for how long, the items it holds, its active item and whether it works on it now, its last
+shell, waiting) and for how long, or when an agent that is gone exited and with which status, the items it holds, its active item and whether it works on it now, its last
 report, its login verdict, and the `tmux attach` command with a copy button.
 
 Below, **Health**: the watchdog's checks (as `watchdog --status` shows them; nothing is alerted or recorded),

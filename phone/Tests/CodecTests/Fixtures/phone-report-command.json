@@ -32,6 +32,12 @@
           "since": "2026-12-04T09:15:00Z",
           "state": "waiting",
           "window": "acme-api"
+        },
+        {
+          "doing": "agent exited 10:12 (status 0)",
+          "since": "2026-12-04T09:12:00Z",
+          "state": "exited",
+          "window": "acme-tools"
         }
       ],
       "agents": [

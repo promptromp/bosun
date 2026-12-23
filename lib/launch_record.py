@@ -125,17 +125,22 @@ def _file_name(name: str) -> str:
     return name.replace("/", "_")
 
 
+def file_of(state_dir: Path, session: str, window: str, suffix: str) -> Path:
+    """The file <window>'s launches keep under <suffix> (lib/common.sh's launch_error_file and its kin)."""
+    return state_dir / LAUNCHES_DIR / _file_name(session) / f"{_file_name(window)}{suffix}"
+
+
 def record_path(state_dir: Path, session: str, window: str) -> Path:
-    return state_dir / LAUNCHES_DIR / _file_name(session) / f"{_file_name(window)}.json"
+    return file_of(state_dir, session, window, ".json")
 
 
 def record(state_dir: Path, session: str, window: str, launch: Launch, *, is_open: bool = False) -> None:
     """Record <window>'s launch, replacing its last one; <is_open>: it runs in a window of the session."""
     data = {"session": session, "window": window, **dataclasses.asdict(launch), "open": is_open}
-    _write(record_path(state_dir, session, window), data)
+    write(record_path(state_dir, session, window), data)
 
 
-def _write(path: Path, data: dict[str, Any]) -> None:
+def write(path: Path, data: dict[str, Any]) -> None:
     """<data> as the record at <path>: written beside, then renamed over it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -162,7 +167,7 @@ def mark_closed(state_dir: Path, session: str, window: str) -> bool:
     data = recorded(state_dir, session, window)
     if data is None or data.get("open") is not True:
         return False
-    _write(record_path(state_dir, session, window), {**data, "open": False})
+    write(record_path(state_dir, session, window), {**data, "open": False})
     return True
 
 

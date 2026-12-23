@@ -103,6 +103,7 @@ impacted_map = [
     "examples/*/*=tests/unit/test_workstreams.py",
     "agents/*/*=bin/bosun",
     "agents/*/*=tests/unit/test_agy_plugin.py",
+    "bin/bosun=tests/unit/test_agent_exit.py",
     "bin/bosun=tests/unit/test_agent_names.py",
     "bin/bosun=tests/unit/test_agent_profiles.py",
     "bin/bosun=tests/unit/test_claude_state.py",

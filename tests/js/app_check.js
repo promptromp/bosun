@@ -307,6 +307,15 @@ async function main() {
     return problems(card) || problems(health);
   });
 
+  check("a window whose agent exited says when and with which status, in place of its state", () => {
+    const window = { name: "acme-web", kind: "session", dir: "", model: "", effort: "", window: true, state: "no agent" };
+    const rest = { agent: null, held: [], active: null, last_report: null, login: null, attach: "" };
+    const card = sandbox.windowCard({ ...window, ...rest, exit: "agent exited 10:21 (status 0)" });
+    if (!card.textContent.includes("agent exited 10:21 (status 0)")) return `the card reads ${card.textContent}`;
+    if (!sandbox.windowCard({ ...window, ...rest, exit: "" }).textContent.includes("no agent")) return "no state without an exit";
+    return problems(card);
+  });
+
   check("pairs() renders names and values, nested ones too, as elements", () => {
     const node = pairs([["window", "@exporter"], ["results", [el("div", {}, "one"), el("div", {}, "two")]], ["empty", ""]]);
     const names = node.children.filter((child) => child.nodeName === "DT").map((child) => child.textContent);

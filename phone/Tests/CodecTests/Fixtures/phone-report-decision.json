@@ -27,7 +27,14 @@
     "id": "acme-laptop",
     "name": "acme-laptop",
     "status": {
-      "activity": [],
+      "activity": [
+        {
+          "doing": "agent exited 10:12 (status 0)",
+          "since": "2026-12-04T09:12:00Z",
+          "state": "exited",
+          "window": "acme-tools"
+        }
+      ],
       "agents": [],
       "bosunVersion": "2026.12.1",
       "name": "Acme laptop",

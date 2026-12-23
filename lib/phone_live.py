@@ -62,7 +62,7 @@ import update_lookup
 import versions
 from agent_files import Ask, AskReader, CallEnd, Decider, Decision
 from phone_ids import ask_id, is_decision_id, is_proposal_id
-from phone_report import PhoneFacts, WindowFacts
+from phone_report import ExitFacts, PhoneFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -485,6 +485,15 @@ def window_facts(
     )
 
 
+def exit_facts(entries: Sequence[Mapping[str, Any]]) -> tuple[ExitFacts, ...]:
+    """The windows whose agent exited (`bosun sessions --json`'s `exit`)."""
+    ended = [(entry, entry["exit"]) for entry in entries if isinstance(entry.get("exit"), Mapping)]
+    return tuple(
+        ExitFacts(str(entry.get("name") or ""), datetime.fromisoformat(str(gone["at"])), str(gone["text"]))
+        for entry, gone in ended
+    )
+
+
 def harness_of(entry: Mapping[str, Any]) -> str:
     agent = entry.get("agent")
     return str((agent.get("harness") if isinstance(agent, Mapping) else None) or entry.get("harness") or "")
@@ -569,6 +578,7 @@ def facts(
         composed=phone_compose.composed_facts(items, now),
         projects=projects(entries),
         settled=settled_facts(state_dir, items, sending, now),
+        exits=exit_facts(entries),
     )
 
 

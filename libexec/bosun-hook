@@ -8,6 +8,14 @@
 #        bosun hook agent --harness <agent> --event <event>
 #        bosun hook decide --window <window>
 #        bosun hook window-closed --socket <path> --session <session> --window <window> [--server-pid <pid>]
+#        bosun hook agent-exit --window <window> --status <status>
+#
+# agent-exit: what a window's launch command runs once `bosun launch` has ended (build_launch_command in
+# lib/common.sh), in the pane, before the plain shell that stays there. When an agent ran, it records the time and
+# its exit status (lib/agent_exit.py), which `bosun sessions`, `bosun send`, the menu bar app, the console and the
+# phone show while the window has no agent, and prints how to start the agent again under bosun. It starts nothing
+# itself, and says nothing for a launch that started no agent (its error is already in the pane). It always exits 0,
+# and an error is an ERROR line in the hook log.
 #
 # window-closed: tmux's window-unlinked hook, which bosun sets on its tmux server (set_window_hooks in
 # lib/common.sh), for a window that closed. While the session still has windows, the window was closed in it (by
@@ -82,12 +90,13 @@ LOG_TO_FILE=0 # it runs on every prompt, and writes its errors to its own day's 
 # agent takes as a refusal of every tool in every window. It reads what it can (read_config falls back to
 # the defaults and the environment) and says so in the hook log. So does the session route, which must never
 # fail a session's start.
-if [ "${1:-}" = "agent" ] || [ "${1:-}" = "session" ] || [ "${1:-}" = "decide" ] || [ "${1:-}" = "window-closed" ]; then
-  read_config
-  mkdir -p "$BOSUN_STATE_DIR" "$BOSUN_LOG_DIR" 2>/dev/null || true
-else
-  load_config
-fi
+case "${1:-}" in
+  agent | session | decide | window-closed | agent-exit)
+    read_config
+    mkdir -p "$BOSUN_STATE_DIR" "$BOSUN_LOG_DIR" 2>/dev/null || true
+    ;;
+  *) load_config ;;
+esac
 
 case "${1:-}" in -h | --help)
   usage
@@ -150,6 +159,31 @@ window_closed() { # --socket <path> --session <session> --window <window> [--ser
 if [ "${1:-}" = "window-closed" ]; then
   shift
   window_closed "$@" </dev/null
+  exit 0
+fi
+
+# Its parent is the pane's shell, as it was the launch's (bin/bosun execs both), which tells this launch's agent from
+# an earlier one's mark.
+agent_exited() { # --window <window> --status <status>
+  local window="" status="" said log_file
+  log_file="$BOSUN_LOG_DIR/hook-$(date +%F).log"
+  while [ $# -gt 1 ]; do
+    case "$1" in
+      --window) window="$2" ;;
+      --status) status="$2" ;;
+    esac
+    shift 2
+  done
+  said="$(agent_exit exited "$window" --shell "$PPID" --status "$status" \
+    --restart "bosun refresh $(printf '%q' "$window")" 2>>"$log_file")" ||
+    BOSUN_COMMAND=hook log "ERROR: could not record how the agent of window '$window' exited (status '$status')" \
+      >>"$log_file" 2>/dev/null
+  [ -z "$said" ] || printf '\n[bosun] %s\n' "$said"
+}
+
+if [ "${1:-}" = "agent-exit" ]; then
+  shift
+  agent_exited "$@" </dev/null
   exit 0
 fi
 

@@ -699,8 +699,8 @@ agy_vm_env() { # what live_agy.sh is told of it: on the key, and a model to run 
   if [ -n "${BOSUN_SANDBOX_AGY_MODEL:-}" ]; then printf ' E2E_AGY_MODEL=%q' "$BOSUN_SANDBOX_AGY_MODEL"; fi
   case "${BOSUN_SANDBOX_AGY_ONLY:-}" in
     '') ;;
-    answers | waits | phone | gitlocal | permissions | screens) printf ' E2E_AGY_ONLY=%s' "$BOSUN_SANDBOX_AGY_ONLY" ;;
-    *) die "BOSUN_SANDBOX_AGY_ONLY is answers (the probe of agy's hook answers alone), waits (how long agy lets its hook wait), phone, gitlocal (a bundle into the scratch folder with git-local named), permissions (allow, then skip, in sessions.yml), screens (what agy draws in its box) or unset" ;;
+    answers | waits | phone | gitlocal | permissions | screens | exits) printf ' E2E_AGY_ONLY=%s' "$BOSUN_SANDBOX_AGY_ONLY" ;;
+    *) die "BOSUN_SANDBOX_AGY_ONLY is answers (the probe of agy's hook answers alone), waits (how long agy lets its hook wait), phone, gitlocal (a bundle into the scratch folder with git-local named), permissions (allow, then skip, in sessions.yml), screens (what agy draws in its box), exits (how agy ends, and what bosun records) or unset" ;;
   esac
 }
 sign_in_minutes() { # how long live agy waits for the person's sign-in: BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES, 15

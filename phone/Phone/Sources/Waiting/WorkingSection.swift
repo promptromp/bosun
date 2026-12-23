@@ -163,6 +163,7 @@ enum WorkingText {
     case .waitsSnoozed: "waits on you \u{00B7} snoozed"
     case .waitsAtMac: "waits at the Mac"
     case .waitingUnknown: "waiting"
+    case .exited(let words): words ?? "agent exited"
     }
   }
 
@@ -175,7 +176,7 @@ enum WorkingText {
     switch reading {
     case .working: (Palette.tealSoft, Palette.tealText)
     case .waitsOnYou: (Palette.amberSoft, Palette.amberText)
-    case .waitsSnoozed, .waitsAtMac, .waitingUnknown: (Palette.fill, Palette.muted)
+    case .waitsSnoozed, .waitsAtMac, .waitingUnknown, .exited: (Palette.fill, Palette.muted)
     }
   }
 }

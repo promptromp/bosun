@@ -27,7 +27,9 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   migrations, and the config's renamed keys), `lib/launch_record.py` (what each window was
   launched with, per session: the fingerprint an update compares after the switch, and the agent,
   directory and overrides its restart keeps, through `recorded_restart` in `lib/common.sh`; `bosun
-  launch` writes it, `launch --fingerprint` and `refresh --update-restart` use it) and
+  launch` writes it, `launch --fingerprint` and `refresh --update-restart` use it), beside it
+  `lib/agent_exit.py` (when and how each window's agent exited: marked by `launch`, recorded by `bosun hook agent-exit`,
+  the step after it in the window's command; design: `docs/design/harnesses.md`, "An agent that exits") and
   `lib/update_plan.py` (pure: the plan, what each window gets, its text). `libexec/bosun-update` (the
   wrapper: fetch the newest release, or on `BOSUN_UPDATE_CHANNEL=main` the branch, into its own version folder,
   hand over to that version; `--check` and `--skip`), `lib/update_check.py` (pure: the release tag rule, which

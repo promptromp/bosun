@@ -81,6 +81,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
         self.assertEqual(
             levels,
             {
+                "status-agent-exited": "ok",
                 "status-attention": "error",
                 "status-error": "error",
                 "status-error-over": "error",
@@ -131,6 +132,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
         self.assertEqual(
             running,
             {
+                "status-agent-exited": True,
                 "status-attention": True,
                 "status-error": False,
                 "status-error-over": True,
@@ -344,7 +346,9 @@ class PhoneReportSampleTest(unittest.TestCase):
         self.assertEqual(status["bosunVersion"], "2026.12.1")
         self.assertEqual(status["windows"], ["orchestrator", "acme-api", "acme-docs", "acme-web"])
         activity = status["activity"]
-        self.assertEqual([e["state"] for e in activity], ["waiting", "waiting", "waiting", "working"])
-        working = activity[-1]
+        self.assertEqual([e["state"] for e in activity], ["waiting"] * 3 + ["working", "exited"])
+        working = activity[-2]
         self.assertEqual(working["window"], "acme-web")
         self.assertEqual(working["doing"], "Running the invoice-exporter tests")
+        self.assertEqual(activity[-1]["window"], "acme-tools")  # its agent exited: no window to send to
+        self.assertEqual(activity[-1]["doing"], "agent exited 10:12 (status 0)")

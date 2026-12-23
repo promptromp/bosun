@@ -491,6 +491,12 @@ def waiting_line(waiting: list[str]) -> str:
     return f"{len(waiting)} are waiting for you: {', '.join(waiting)}"
 
 
+def exit_lines(windows: Iterable[Mapping[str, Any]] | None) -> list[str]:
+    """A line for each window whose agent exited and left its shell ("web: agent exited 10:21 (status 0)")."""
+    ended = ((w.get("name"), w.get("exit")) for w in windows or [])
+    return [f"{name}: {gone.get('text')}" for name, gone in ended if isinstance(gone, Mapping)]
+
+
 def setup_wait_line(wait: setup_waits.SetupWait) -> str:
     return f"Setup waits for you: {wait.what}, until {wait.until:%H:%M}"
 
@@ -499,6 +505,7 @@ def state_lines(facts: StatusFacts, count: int, waiting: list[str], now: datetim
     lines = [f"{plural(count, 'window')} {'is' if count == 1 else 'are'} open"] if count else []
     if waiting:
         lines.append(waiting_line(waiting))
+    lines += exit_lines(facts.windows)
     if facts.setup_wait is not None:
         lines.append(setup_wait_line(facts.setup_wait))
     if facts.keep_awake_until is not None and facts.keep_awake_until > now:

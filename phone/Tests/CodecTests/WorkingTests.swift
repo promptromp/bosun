@@ -29,14 +29,15 @@ final class WorkingTests: XCTestCase {
     let lab = macs.first { $0.deployment == "Lab" }
     XCTAssertEqual(
       list.rows.map { "\($0.deployment)/\($0.window)" },
-      ["Work/api", "Home/orchestrator", "Home/api", "Lab/orchestrator", "Work/web"])
+      ["Work/api", "Home/orchestrator", "Home/api", "Lab/orchestrator", "Work/web", "Work/docs"])
     XCTAssertEqual(
       list.rows.map(\.reading),
       [
         .working(doing: "running the tests"), .working(doing: "planning the release"),
         .waitsOnYou(askId: "ask-demo-approve"), .waitsAtMac, .waitsOnYou(askId: "ask-demo-choice-plain"),
+        .exited(words: "agent exited 10:21 (status 0)"),
       ])
-    XCTAssertEqual(list.rows.map(\.asOf), [nil, nil, nil, lab?.reportedAt, nil])
+    XCTAssertEqual(list.rows.map(\.asOf), [nil, nil, nil, lab?.reportedAt, nil, nil])
     XCTAssertEqual(list.idle, 1)
     XCTAssertEqual(list.working, 2)
     XCTAssertTrue(list.reported)
@@ -50,6 +51,24 @@ final class WorkingTests: XCTestCase {
     ]
     let list = WorkingRule.list(macs: macs, shown: [], snoozed: [], now: now)
     XCTAssertEqual(list.rows.map(\.window), ["c", "b", "a"])
+  }
+
+  func testAWindowWhoseAgentExitedIsARowAfterTheOthersAndNeverIdle() {
+    let macs = [
+      mac(
+        "Home",
+        [
+          entry("a", .exited, 10, doing: "agent exited 10:21 (status 0)"), entry("b", .waiting, 100),
+          entry("c", .working, 900, doing: "x"), entry("d", .exited, 5),
+        ])
+    ]
+    let list = WorkingRule.list(macs: macs, shown: [], snoozed: [], now: now)
+    XCTAssertEqual(list.rows.map(\.window), ["c", "b", "d", "a"])
+    XCTAssertEqual(
+      list.rows.suffix(2).map(\.reading),
+      [.exited(words: nil), .exited(words: "agent exited 10:21 (status 0)")])
+    XCTAssertEqual(list.idle, 0)
+    XCTAssertEqual(list.working, 1)
   }
 
   func testSnoozedRequestReadsWaitsSnoozed() {

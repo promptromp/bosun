@@ -47,27 +47,30 @@ START_POLL_SECONDS=0.25
 FAILED_START_OUTPUT_LINES=8
 
 list_windows() {
-  local name path pane_pid agent_pid state version model_effort
+  local name path pane_pid agent_pid state version model_effort gone
   tmux_cmd list-windows -t "=$SESSION" -F '#{window_name}	#{pane_current_path}	#{pane_pid}' |
     while IFS=$'\t' read -r name path pane_pid; do
       state="no-agent"
       version="-"
       model_effort="-"
+      gone=""
       if agent_pid="$(agent_pid_under "$pane_pid")"; then
         state="$(agent_session_field "$agent_pid" harness):$(agent_status_label "$(agent_session_field "$agent_pid" status)")"
         version="$(agent_session_field "$agent_pid" version)"
         model_effort="$(agent_launch_model_effort "$agent_pid" | cut -f1,2 | tr '\t' /)"
       elif agent_pid_outside "$pane_pid" "$name" >/dev/null; then
         state="$(window_harness "$name"):outside"
+      else
+        gone="$(agent_exit_words "$name")"
       fi
-      printf '%-28s %-14s %-10s %-14s %s\n' "$name" "$state" "$version" "$model_effort" "$path"
+      printf '%-28s %-14s %-10s %-14s %s%s\n' "$name" "$state" "$version" "$model_effort" "$path" "${gone:+  ($gone)}"
     done
 }
 
 # The paste, the Enter and every look at the screen target the pane whose agent was checked (by its id,
 # %N, read with its pid), never the window: a pane you moved to meanwhile never gets the message.
 send_message() {
-  local window="$1" message="$2" pane_pid window_id pane_id agent_pid harness buffer rejected_before since taken outside
+  local window="$1" message="$2" pane_pid window_id pane_id agent_pid harness buffer rejected_before since taken outside gone
   if [ "${BOSUN_SEND_DRY_RUN:-0}" = "1" ]; then
     log "dry-run: would deliver to $SESSION:$window: $(head -c 300 <<<"$message" | tr '\n' ' ')"
     return 0
@@ -77,7 +80,8 @@ send_message() {
   if ! agent_pid="$(agent_pid_under "$pane_pid")"; then
     outside="$(agent_pid_outside "$pane_pid" "$window")" &&
       die "window '$window' runs an agent bosun's launch did not start (pid $outside, its command typed in the window's shell): bosun can neither read it nor send to it; quit it there, then bosun refresh $window starts it again under bosun"
-    die "window '$window' is not running an agent"
+    gone="$(agent_exit_words "$window")"
+    die "window '$window' is not running an agent${gone:+: $gone; bosun refresh $window starts it again}"
   fi
   harness="$(agent_session_field "$agent_pid" harness)"
   wait_until_pasteable "$window" "$window_id" "$pane_id" "$pane_pid" "$agent_pid" "$harness"

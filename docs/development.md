@@ -989,7 +989,10 @@ only a probe of a window's permissions: `allow: [date]` in its sessions.yml entr
 starts `agy` with `--dangerously-skip-permissions` (that it still starts unattended, and still runs bosun's hook);
 with `BOSUN_SANDBOX_AGY_ONLY=screens`, only a probe of what `agy` draws in its box: the box after a turn and after a
 restart, text typed and never sent (which `bosun send` will not paste onto), the box wiped, and a prompt `bosun send`
-pastes under whatever banner `agy` shows, each screen kept among the facts (`agy-screen-<name>.ansi`, base64).
+pastes under whatever banner `agy` shows, each screen kept among the facts (`agy-screen-<name>.ansi`, base64);
+with `BOSUN_SANDBOX_AGY_ONLY=exits`, only a probe of how `agy` ends (Ctrl-C and Ctrl-D twice on an empty box, `/exit`,
+SIGTERM, SIGHUP, SIGINT and SIGKILL), what `agy`'s log says of it, and what bosun records and shows of each (the
+`exit-*` facts); it sends no prompt of its own.
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:

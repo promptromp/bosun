@@ -150,6 +150,7 @@ def window_card(
         "effort": "" if window.get("effort") in (None, "-") else window.get("effort"),
         "window": bool(window.get("window")),
         "state": state_of(window),
+        "exit": (window.get("exit") or {}).get("text"),
         "agent": agent,
         **held_model(items, name, agent["status"] if agent else None),
         "last_report": reports.get(name),

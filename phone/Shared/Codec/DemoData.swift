@@ -233,7 +233,10 @@ enum DemoData {
         entry("web", .idle, 5_400),
       ]
     case "Work":
-      return [entry("web", .waiting, 3_600), entry("api", .working, 60, doing: "running the tests")]
+      return [
+        entry("web", .waiting, 3_600), entry("api", .working, 60, doing: "running the tests"),
+        entry("docs", .exited, 2_400, doing: "agent exited 10:21 (status 0)"),
+      ]
     case "Lab": return [entry("orchestrator", .waiting, 1_500)]
     default: return []
     }
