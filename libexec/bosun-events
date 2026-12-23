@@ -4,7 +4,8 @@
 # Push events from the repo sessions to the orchestrator (design: docs/design/events.md). With
 # BOSUN_EVENTS_ENABLED=1 the ledger queues an event when a repo session reports, records
 # outreach or a follow-up task, or when you type in a repo window; a repo window waiting at a
-# prompt for BOSUN_EVENTS_WAITING_SECONDS is one too. The check-in loop runs this every
+# prompt for BOSUN_EVENTS_WAITING_SECONDS is one too, and one that holds open work with no agent 10
+# minutes after its last one exited (queued by the watchdog). The check-in loop runs this every
 # BOSUN_EVENTS_INTERVAL_SECONDS; it delivers the pending events as one summary (`bosun send
 # --no-item`) once a lane is due: the fast lane (BOSUN_EVENTS_FAST_KINDS) after
 # BOSUN_EVENTS_FAST_DEBOUNCE_SECONDS of quiet (at most BOSUN_EVENTS_FAST_MAX_WAIT_SECONDS),

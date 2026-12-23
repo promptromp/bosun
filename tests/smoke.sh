@@ -4399,6 +4399,7 @@ exited_ago 11
 check "11 minutes after, with still no agent, the watchdog would alert" contains "$(exit_watch --dry-run)" "The alpha window is without an agent while it holds"
 exit_watch >/dev/null
 check "... and the orchestrator gets it as an event" contains "$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --list 2>&1)" "without an agent while it holds slack:C00000000/1.000021"
+check "... delivered with its next prompt, in words that read on" contains "$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --prompt <<<'{"prompt":"what is left?"}' 2>&1)" "alpha is without an agent while it holds slack:C00000000/1.000021: Claude Code exited there at 11:49 (status 3). bosun refresh alpha starts it again."
 check "... once per exit" test -z "$(exit_watch)"
 "$BOSUN" ledger transition 'slack:C00000000/1.000021' dismissed --note "answered elsewhere" >/dev/null
 cp "$WORK/alpha-real.exit" "$(exit_file alpha)"
@@ -5304,7 +5305,7 @@ write_quit paused
 cp "$BOSUN_STATE_DIR/watchdog.json" "$WORK/watchdog-before-quit.json"
 out="$("$BOSUN" watchdog 2>&1)"
 check "the watchdog skips its run while bosun is stopped, saying since when" bash -c 'grep -qE "^bosun is stopped \(bosun quit at [0-9]{2}:[0-9]{2}\): skipping this run$" <<<"$1"' _ "$out"
-check "... also the check-in loop's partial run" contains "$("$BOSUN" watchdog --only waiting 2>&1)" "bosun is stopped (bosun quit at"
+check "... also the check-in loop's partial run" contains "$("$BOSUN" watchdog --only waiting,agent-exited 2>&1)" "bosun is stopped (bosun quit at"
 check "... changing no state" cmp -s "$BOSUN_STATE_DIR/watchdog.json" "$WORK/watchdog-before-quit.json"
 check "... but its read-only modes still answer" not_contains "$("$BOSUN" watchdog --status 2>&1)" "skipping this run"
 out="$(BOSUN_LEARN_ENABLED=1 "$BOSUN" learn --scheduled 2>&1)"
