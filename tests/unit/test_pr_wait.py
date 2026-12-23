@@ -16,6 +16,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import no_ci
 import pr_wait
 import queue_watch
 
@@ -278,8 +279,8 @@ class ReadyTest(unittest.TestCase):
         self.assertEqual(
             lines[-2], f"{URL}: ready: mergeable, and no checks appeared in 5 min (it gets none)"
         )
-        self.assertGreaterEqual(clock.at - START, pr_wait.NO_CHECKS_GRACE)
-        self.assertLess(clock.at - START, pr_wait.NO_CHECKS_GRACE + timedelta(minutes=2))
+        self.assertGreaterEqual(clock.at - START, no_ci.NO_CHECKS_GRACE)
+        self.assertLess(clock.at - START, no_ci.NO_CHECKS_GRACE + timedelta(minutes=2))
 
     def test_no_checks_past_the_grace_still_waits_for_mergeable(self) -> None:
         rounds: list[dict[str, Any]] = [{"prs": {102: pr(mergeable="UNKNOWN")}, "checks": {102: []}}] * 6

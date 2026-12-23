@@ -88,8 +88,10 @@ import approvals
 import ci_infra
 import events
 import ledger
+import no_ci
 import plan_check
 import pr_threads
+import pr_wait
 import queue_watch
 import update_gate
 
@@ -1932,7 +1934,8 @@ def judge(
     use_ledger(settings)
     transcript = str(event.get("transcript_path") or "")
     prompts, replies = approvals.transcript_prompts(transcript), approvals.transcript_replies(transcript)
-    call = replace(call, run=rerun_facts(call, settings.standing))  # read before the lock: GitHub may be slow
+    # read before the lock: GitHub may be slow
+    call = replace(call, run=rerun_facts(call, settings.standing), checks=no_ci_facts(call))
     with ledger.locked_ledger(write=claim) as book:
         verdict = approvals.evaluate(
             book["items"], call, prompts, settings.speaker, settings.standing, replies
@@ -1961,6 +1964,21 @@ def rerun_facts(call: approvals.Call, standing: approvals.Standing) -> ci_infra.
         return READ_RUN(*target)
     except queue_watch.QueueWatchError:
         return None
+
+
+# How the guard reads a PR whose window reported no CI (tests replace it): its URL -> what GitHub shows.
+READ_CHECKS: Callable[[str], no_ci.PrChecks] = pr_wait.read_pr_checks
+
+
+def no_ci_facts(call: approvals.Call) -> no_ci.PrChecks | None:
+    """The checks GitHub lists on the PR of a pre-approved merge or ready whose window reported no CI
+    (approvals.unchecked_pr); None for any other call, with no read of GitHub."""
+    words = approvals.plain_command(call)
+    if not words or words[:3] not in approvals.AHEAD_ACTIONS.values():
+        return None
+    with ledger.locked_ledger(write=False) as book:
+        url = approvals.unchecked_pr(book["items"], call, approvals.clock())
+    return READ_CHECKS(url) if url else None
 
 
 # ---- the review-bump check (BOSUN_APPROVALS_CHECK_REVIEW_THREADS) ---------------------------

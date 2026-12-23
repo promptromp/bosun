@@ -134,6 +134,7 @@ none lib/impact*.py
 none lib/pr_threads.py
 none lib/queue_watch.py
 none lib/ci_infra.py
+none lib/no_ci.py
 none lib/pr_wait.py
 none lib/review_watch.py
 none lib/workstreams.py

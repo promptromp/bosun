@@ -411,9 +411,20 @@ several calls instead of one; the scope is what limits that):
 | Which call | `AHEAD_ACTIONS` (`merge` and `ready`, decided 2026-12-05; only those the grant names): a plain `gh pr merge <the item's own URL>` with only the phone's merge flags, or `gh pr ready <its URL>` with none (`phone_gh_problem`), never `--admin` or `--undo` |
 | Until when | `--until`, 24 hours by default, at most `MAX_AHEAD` (7 days) |
 | How often | `--runs` per item and call, 3 by default, at most 10 (`auto-approved (pre-approval)` entries since the grant whose action is that call, `runs_since`), so a ready never uses up a re-queue |
-| When | `pr_ready`: the latest report on its work after the last hand-over says CI green with nothing open |
+| When | `ahead_ready_problem`: the latest report on its work after the last hand-over says CI green with nothing open (`pr_ready`), or no CI with nothing open and GitHub shows that the PR gets no checks (below) |
 | No double queueing | after a merge run (approved in chat, standing or ahead), another only once that run failed (`approval-failed`) or the PR left the merge queue (`queue-dropped`, from `bosun queue-watch`), and its window reported CI green after that run (`requeue_problem`): the conflict taken in, the failure fixed, or a flaky run re-checked; after a drop for infrastructure (section 7) no report, since nothing needs fixing |
 | Ended | `ledger pre-approve <id> --revoke`, the item closing, or the history trim dropping the entry |
+
+**A repository without CI** (2026-12-23). A window there can only report `--ci none`, so a grant never let its merge
+through and each one asked me again. A grant now takes that report too, with nothing open, once GitHub bears it out:
+the guard reads the PR (`gh pr view`, `pr_wait.read_pr_checks`) before it takes the ledger's lock, and only for a
+call that a live grant and such a report wait on (`approvals.unchecked_pr`), so no other call pays for it. An empty
+list of checks is not enough (`lib/no_ci.py`): GitHub lists a push's checks a little after it, and runs none on a PR
+that conflicts with its base. So the PR must also be mergeable, and the report and the newest commit at least
+`NO_CHECKS_GRACE` old (5 minutes, as for `bosun pr-wait`). A PR with any check listed, even a passed one, or one that
+cannot be read is refused, and the reason says what to do. The same rule holds for a `ready` the grant names.
+`pr_ready` itself stays green only: the standing classes, `ci-infra-retry` and `queue-watch` do not take a report of
+no CI.
 
 The ledger decides "mergeable again", not GitHub (as decided on 2026-10-21 for CI): the window's green report after
 the hand-over that took the base branch in, plus queue-watch's drop record. The orchestrator still reads `gh pr view`
@@ -536,10 +547,12 @@ approved proposal.
 
 - **CI evidence comes from the window's report** (`--ci green`), not from the hook calling GitHub:
   the hook stays fast, offline and deterministic over the ledger, and the window that pushed is the
-  one that watched the checks. Two exceptions read GitHub, each only for its own call: the re-review
+  one that watched the checks. Three exceptions read GitHub, each only for its own call: the re-review
   check (section 5), since a review newer than the report is by definition not in the ledger, which asks
-  me when it cannot read the PR; and a re-run under `ci-infra-retry` (section 7), since whether a job had
-  a runner is not in it either, which is refused when the run cannot be read.
+  me when it cannot read the PR; a re-run under `ci-infra-retry` (section 7), since whether a job had
+  a runner is not in it either, which is refused when the run cannot be read; and a pre-approved call on a PR
+  whose window reported no CI (section 6), since a report cannot tell a repository without CI from checks not
+  listed yet, which is refused when the PR cannot be read.
 - **The standing classes stay as strict as described above.** The replay of a week of history
   showed what they leave to me: re-review bumps sent while the item showed a newer hand-over than
   its report, and notes about other people's PRs in the PR channel. Revisit after a week of real

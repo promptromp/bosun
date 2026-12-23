@@ -2788,7 +2788,8 @@ def cmd_pre_approve(args: argparse.Namespace) -> str:
                 item["history"][-1][approvals.VERIFIED_KEY] = item["history"][-1]["at"]
     return (
         f"ok: pre-approved {args.action} on {', '.join(i['id'] for i in items)} until {until}, up to "
-        f"{args.runs} run(s) each. When one is ready (its window reports CI green), propose the exact call "
+        f"{args.runs} run(s) each. When one is ready (its window reports CI green, or "
+        "none in a repository without CI, with nothing open), propose the exact call "
         "(bosun ledger propose '<id>' --run '<command>') and make it: no new yes is needed"
     )
 
