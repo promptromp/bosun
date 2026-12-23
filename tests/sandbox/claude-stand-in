@@ -236,8 +236,15 @@ turn() { # <prompt>
 	run_hooks Stop "$(hook_payload Stop "{\"background_tasks\": $tasks}")"
 }
 
+# Whether a line came within a second: a terminal has something to read only once a line is whole. Not `read -t`,
+# whose second can end partway through a line: bash 5 then gives the part read, and macOS's 3.2 drops it and leaves
+# the line before in the variable.
+line_ready() {
+	perl -e 'vec($r = "", 0, 1) = 1; exit(select($r, undef, undef, 1) > 0 ? 0 : 1)'
+}
+
 session() {
-	local resumed=startup line held=""
+	local resumed=startup line
 	parse_session_args "$@"
 	case " $* " in *" --resume "*) resumed=resume ;; esac
 	mkdir -p "$HOME/.claude/sessions" "$SANDBOX"
@@ -256,11 +263,9 @@ session() {
 	fi
 	printf '\e[?2004h' # bracketed paste on, as Claude Code asks for it
 	while :; do
-		if IFS= read -r -t 1 line; then
-			line="$held$line" held=""
+		if line_ready; then
+			IFS= read -r line || break # its terminal is gone
 			typed "$line"
-		else # its second ended partway through a line: that part is the start of the next read's (not in bash 3.2)
-			held="$held$line"
 		fi
 		record
 	done
