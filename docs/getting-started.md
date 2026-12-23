@@ -132,6 +132,15 @@ For it to work:
 - **The window runs Claude Code.** Only Claude Code sessions show up in the Claude app; Codex and Antigravity
   windows do not.
 
+**Old entries in the list.** You should see one entry per running window, and no past day's orchestrator: when a
+session ends, Claude Code archives its entry, also when bosun ends yesterday's orchestrator conversation to start
+today's. An entry stays behind only when Claude Code could not shut down properly, for example because its process was
+killed. Nothing runs behind such an entry. To clear one:
+
+- **In the app or at claude.ai/code:** open the entry's **⋯** menu and choose **Archive**.
+- **Or in a terminal,** if you have the conversation's id: in the folder it ran in, run `claude --resume <id>
+  --remote-control`, wait until it says that Remote Control is active, and type `/exit`.
+
 bosun's own [iPhone app](phone-app.md), where a waiting window's question reaches your Lock Screen, is an early
 version that only its maintainer has for now.
 
