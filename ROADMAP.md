@@ -1394,7 +1394,9 @@ closes the plan (it had refused, and two yeses to plans went unrecorded: learn:2
 done once the outward calls it needs are proposed, each then waiting as its own proposal (decision a1hs02); the
 free-text cases A11 and A14 check that it is resolved then, not left open until the message is sent.
 
-A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
+A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over. Since 2026-12-23 a
+pre-approval also takes a report of `--ci none` with nothing open, in a repository without CI, once the guard sees on
+GitHub that the PR gets no checks (approvals.md, section 6; task:2026-12-23/4g62kb). Standing approvals do not.
 
 Since 2026-12-16 the guard also denies the orchestrator a write to `sessions.yml` or `bosun.env`, and setting what
 widens a window or points bosun at other such files (`BOSUN_*_FLAGS`, connectors, plugins, `BOSUN_RELAXED`,

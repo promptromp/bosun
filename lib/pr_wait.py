@@ -67,6 +67,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_infra
+import no_ci
 import queue_watch
 
 
@@ -75,9 +76,9 @@ GOALS = (MERGED, READY)
 EVERY, EVERY_MIN, EVERY_MAX = 60, 30, 600
 LIMIT, LIMIT_MAX = 7200, 7200
 LOOKBACK = timedelta(hours=2)  # how far before the wait a merge group still running counts
-NO_CHECKS_GRACE = timedelta(minutes=5)  # how long a PR with no checks listed waits for its first
 DONE, USAGE, ACTION, TIME_LIMIT = 0, 2, 3, 4
 CHECK_FIELDS = "statusCheckRollup"
+GUARD_FIELDS = f"{CHECK_FIELDS},mergeable,commits"
 PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
 RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")  # a check run's workflow run, in its detailsUrl
@@ -175,6 +176,25 @@ def checks_of(data: Any) -> Checks:
     return Checks(passed, failed, none=not results, runs=run_ids(runs), unrun=None in runs)
 
 
+def read_pr_checks(url: str, runner: queue_watch.Runner = queue_watch.run_gh) -> no_ci.PrChecks:
+    """What the guard needs to see that the PR at <url> gets no checks; its error when it cannot be read."""
+    try:
+        data = queue_watch.parsed(
+            runner(["pr", "view", url, "--json", GUARD_FIELDS], queue_watch.GUARD_SECONDS)
+        )
+    except queue_watch.QueueWatchError as exc:
+        return no_ci.PrChecks(url, error=str(exc))
+    if not isinstance(data, dict) or not isinstance(data.get(CHECK_FIELDS), list):
+        return no_ci.PrChecks(url, error="gh pr view printed no list of checks")
+    commits = [c for c in data.get("commits") or [] if isinstance(c, dict)]
+    return no_ci.PrChecks(
+        url,
+        none=not data[CHECK_FIELDS],
+        mergeable=str(data.get("mergeable") or ""),
+        head_at=str(commits[-1].get("committedDate") or "") if commits else "",
+    )
+
+
 def run_ids(runs: list[tuple[str, int] | None]) -> tuple[int, ...]:
     """The run ids of <runs> (each a check's workflow and run, or None), each once, in order."""
     return tuple(dict.fromkeys(found[1] for found in runs if found))
@@ -233,13 +253,13 @@ def failed_run_seen(url: str, infra: str | None) -> Seen:
 
 
 def no_checks_seen(pr: queue_watch.PullRequest, waited: timedelta) -> Seen:
-    """A PR with no check listed: waiting for GitHub to list them until the wait is NO_CHECKS_GRACE old (it
-    lists a push's checks a little after it); then a PR that gets none, ready once mergeable."""
-    if waited < NO_CHECKS_GRACE:
+    """A PR with no check listed: waiting for GitHub to list them until the wait is no_ci.NO_CHECKS_GRACE old
+    (it lists a push's checks a little after it); then a PR that gets none, ready once mergeable."""
+    if waited < no_ci.NO_CHECKS_GRACE:
         return Seen("no checks yet; waiting for GitHub to list them")
-    if pr.mergeable != "MERGEABLE":
+    if pr.mergeable != no_ci.MERGEABLE:
         return Seen(f"no checks; GitHub has not said it is mergeable yet ({pr.mergeable or 'unknown'})")
-    minutes = NO_CHECKS_GRACE.total_seconds() / 60
+    minutes = no_ci.NO_CHECKS_GRACE.total_seconds() / 60
     return Seen(f"ready: mergeable, and no checks appeared in {minutes:.0f} min (it gets none)", goal=True)
 
 
@@ -269,7 +289,7 @@ def infra_seen(checks: Checks, infra: list[Infra], repo: str) -> Seen | None:
 def ready_seen(
     pr: queue_watch.PullRequest,
     checks: Checks,
-    waited: timedelta = NO_CHECKS_GRACE,
+    waited: timedelta = no_ci.NO_CHECKS_GRACE,
     infra: Callable[[], Seen | None] = lambda: None,
 ) -> Seen:
     """An open, conflict-free PR waited on to turn ready, the wait <waited> old: mergeable with every check

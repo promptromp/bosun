@@ -37,6 +37,7 @@ import activity
 import approval_words
 import ci_infra
 import claude_state
+import no_ci
 from approval_words import QUOTE_RULE, approval_quote_in
 
 
@@ -424,6 +425,7 @@ TERMINAL_STATES = {
 MERGED = "merged"
 PRODUCES = "produces"
 CI_GREEN = "green"
+CI_NONE = "none"  # the repo has no checks, which only a pre-approval takes, once GitHub bears it out
 HANDOVER_EVENTS = ("delegated", "update", "moved")
 REPORT_EVENT = "report"
 SLACK_MENTION = re.compile(r"<@([A-Z0-9]+)(?:\|[^>]*)?>")
@@ -512,6 +514,8 @@ class Call:
     run: ci_infra.RunFacts | None = (
         None  # the run a `gh run rerun` names, as the guard read it (ci-infra-retry)
     )
+    # the PR a pre-approved call is on, as the guard read it when its window reported no CI (unchecked_pr)
+    checks: no_ci.PrChecks | None = None
 
 
 def last_work_entry(item: Item) -> dict[str, Any] | None:
@@ -546,14 +550,20 @@ def pr_report(pr: Item, items: dict[str, Item]) -> dict[str, Any] | None:
     return newest if newest and newest.get("event") == REPORT_EVENT else None
 
 
+def clean_report(pr: Item, items: dict[str, Item], ci: str) -> dict[str, Any] | None:
+    """The latest report on my open PR's work, after its last hand-over, when it says <ci> and leaves
+    nothing open; else None."""
+    if pr.get("kind") != MY_PR_KIND or pr.get("state") in TERMINAL_STATES[MY_PR_KIND]:
+        return None
+    report = pr_report(pr, items)
+    return report if report is not None and report.get("ci") == ci and not report.get("open") else None
+
+
 def pr_ready(pr: Item, items: dict[str, Item]) -> bool:
     """My open PR is ready for reviewers: the latest report on its work, after its last hand-over,
     says CI is green (`ledger report --ci green`) and leaves nothing open. The ledger state alone
     (awaiting-review) is not enough: it cannot see CI."""
-    if pr.get("kind") != MY_PR_KIND or pr.get("state") in TERMINAL_STATES[MY_PR_KIND]:
-        return False
-    report = pr_report(pr, items)
-    return report is not None and report.get("ci") == CI_GREEN and not report.get("open")
+    return clean_report(pr, items, CI_GREEN) is not None
 
 
 def pr_url(item_id: str) -> str:
@@ -1186,7 +1196,8 @@ def phone_answerable(item: Item) -> bool:
 # (AHEAD_ACTIONS), until a time and for at most a number of runs per PR. It approves no call by itself:
 # the orchestrator still proposes the exact call (`ledger propose --run`) once it is possible, and the
 # guard lets that proposal's call through, once, in place of a fresh yes, while the grant holds and the
-# PR is ready (pr_ready: its window reported CI green with nothing open, after the last hand-over). A
+# PR is ready (ahead_ready_problem: its window reported CI green with nothing open, after the last hand-over,
+# or no CI, `--ci none`, where GitHub shows that the PR gets no checks: lib/no_ci.py). A
 # re-queue after an earlier run needs that run to have failed or the PR to have left the merge queue
 # (bosun queue-watch's queue-dropped record), so a grant never queues a PR twice for one drop.
 #
@@ -1494,8 +1505,29 @@ def grant_words_problem(grant: Grant, speaker: Speaker) -> str | None:
     return f"has a pre-approval whose quote ({grant.quote!r}) does not count: {QUOTE_RULE}"
 
 
+def ahead_ready_problem(
+    item: Item, items: dict[str, Item], moment: datetime, checks: no_ci.PrChecks | None
+) -> str | None:
+    """Why <item>'s PR is not ready for a pre-approved call, or None: pr_ready, or a report of no CI with
+    nothing open that GitHub bears out (<checks>, as the guard read the PR)."""
+    if pr_ready(item, items):
+        return None
+    report = clean_report(item, items, CI_NONE)
+    if report is None:
+        return (
+            "the PR is not ready: its window's latest report after the last hand-over must say CI green "
+            "(or none, in a repository without CI) with nothing open"
+        )
+    problem = no_ci.problem(checks, pr_url(item["id"]), str(report.get("at") or ""), moment)
+    return f"the PR is not ready: its window reported no CI, but {problem}" if problem else None
+
+
 def pre_approval_problem(
-    item: Item, items: dict[str, Item], moment: datetime, speaker: Speaker
+    item: Item,
+    items: dict[str, Item],
+    moment: datetime,
+    speaker: Speaker,
+    checks: no_ci.PrChecks | None = None,
 ) -> str | None:
     """Why no pre-approval lets <item>'s matching proposal through now, or None."""
     grant = live_grant(item, moment)
@@ -1504,11 +1536,9 @@ def pre_approval_problem(
     covers = grant_covers_problem(item, grant)
     if covers:
         return covers
-    if not pr_ready(item, items):
-        return (
-            "has a pre-approval, but the PR is not ready: its window's latest report after the last "
-            "hand-over must say CI green with nothing open"
-        )
+    unready = ahead_ready_problem(item, items, moment, checks)
+    if unready:
+        return f"has a pre-approval, but {unready}"
     if spec_action(item["proposal"].get("spec")) == "merge":
         requeue = requeue_problem(item, str((pr_report(item, items) or {}).get("at") or ""))
         if requeue:
@@ -1516,15 +1546,33 @@ def pre_approval_problem(
     return grant_words_problem(grant, speaker)
 
 
+def waiting_for_yes(items: dict[str, Item], call: Call) -> list[Item]:
+    """The items whose pending proposal is exactly <call>, neither approved in chat (approved() judges those)
+    nor already made."""
+    return [
+        item
+        for item, proposal in pending_specs(items)
+        if call_matches(proposal["spec"], call.tool, call.tool_input)
+        and not (proposal.get("approval") or used_grant(proposal))
+    ]
+
+
+def unchecked_pr(items: dict[str, Item], call: Call, moment: datetime) -> str:
+    """The URL of the PR the guard must read on GitHub before pre_approved can judge <call>: one with a live
+    pre-approval whose window reported no CI with nothing open. "" for any other call, which needs no read."""
+    urls = (
+        pr_url(item["id"])
+        for item in waiting_for_yes(items, call)
+        if live_grant(item, moment) and clean_report(item, items, CI_NONE)
+    )
+    return next(urls, "")
+
+
 def pre_approved(items: dict[str, Item], call: Call, moment: datetime, speaker: Speaker) -> Verdict:
     """The pending proposal a pre-approval lets this call carry out, or why there is none."""
     problems = []
-    for item, proposal in pending_specs(items):
-        if not call_matches(proposal["spec"], call.tool, call.tool_input):
-            continue
-        if proposal.get("approval") or used_grant(proposal):
-            continue  # approved in chat (approved() judged it), or already made
-        problem = pre_approval_problem(item, items, moment, speaker)
+    for item in waiting_for_yes(items, call):
+        problem = pre_approval_problem(item, items, moment, speaker, call.checks)
         if problem is None:
             return Verdict(AHEAD, item["id"], cls=PRE_APPROVAL)
         problems.append(f"{item['id']} {problem}")

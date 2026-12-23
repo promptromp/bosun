@@ -237,7 +237,7 @@ def offer_card(offer: approvals.Offer) -> Card:
     prs = "\n".join(f"- {item_id.removeprefix('mypr:')}" for item_id in offer.items)
     body = (
         f"Until {offer.until}, bosun may {verbs} each PR, up to {offer.runs} time(s), once it is ready "
-        f"(CI green, nothing open), with no new yes:\n{prs}"
+        f"(CI green, or no CI in its repository, and nothing open), with no new yes:\n{prs}"
     )
     subtitle = f"GitHub PRs · pre-approve {verbs} · {count} · until {offer.until}"
     return Card("other", f"Pre-approve: {verbs}", subtitle, body, prs, GRANT_EFFECT)

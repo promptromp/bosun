@@ -129,6 +129,8 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   `merge-queue` events; the check-in loop runs it after review-watch).
   `lib/pr_wait.py` (`bosun pr-wait`: waits for PRs to merge or turn ready over `queue_watch`'s reads and
   verdict, read-only, ending at the first that needs action; the orchestrator's waits, allowed in its settings).
+  `lib/no_ci.py` (pure): whether a PR gets no checks at all (none listed, mergeable, 5 minutes on), for pr-wait's rule
+  and for the guard, when a pre-approval meets a report of `--ci none`.
   `lib/carried_waits.py`: the pr-waits yesterday's orchestrator conversation left in the background, carried into
   today's (`only_pr_waits` in `lib/common.sh`; refresh saves them, the check-in loop hands them over; design:
   `docs/design/signals.md`).

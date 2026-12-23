@@ -120,8 +120,9 @@ report) and still needs acting on, with its next step (for `addressing`: the thr
 window with `bosun delegate --update`). Then run `bosun queue-watch`: it lists each PR whose approved
 merge was run but that left the merge queue, with its next step (policy: `merge-queue` lines). Then
 `bosun ledger pre-approvals`: for each PR I approved ahead of time that is now ready (its window
-reported CI green with nothing open, and for a merge GitHub can merge it), propose the exact call it
-covers (merge or ready) and make it (policy: approved ahead of time). For each:
+reported CI green with nothing open, or `ci: none` with nothing open in a repository without CI, once
+`bosun pr-wait <url> --until ready` says done; and for a merge GitHub can merge it), propose the exact
+call it covers (merge or ready) and make it (policy: approved ahead of time). For each:
 
 - `gh pr view <url> --json state,reviewDecision,latestReviews,reviewRequests,mergeable,mergeStateStatus,statusCheckRollup,commits,updatedAt`
 - `bosun pr-threads <url>` lists unresolved review threads, which of them await me (my reply

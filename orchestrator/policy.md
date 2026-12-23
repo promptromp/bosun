@@ -533,12 +533,16 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   that lists the PRs and when it ends, and records the grant when I Approve behind Face ID (with events
   on, a `phone-answer` event says so). It approves no call by itself: when a covered PR is ready (its window
   reported CI green with nothing open, after the last hand-over, and for a merge `gh pr view` shows GitHub
-  can merge it), propose the exact call on it as above (`--run 'gh pr merge <url> --squash'`, with `--auto`
-  where allowed, or `--run 'gh pr ready <url>'`) and make it at once, with no new yes; list it under
+  can merge it; for a repository without CI, where the window reports `ci: none`, see below), propose the
+  exact call on it as above (`--run 'gh pr merge <url> --squash'`, with `--auto` where allowed, or
+  `--run 'gh pr ready <url>'`) and make it at once, with no new yes; list it under
   **Handled automatically**, not **Needs your approval**. After a queue drop the same grant covers the
   re-queue once the window has reported green again after the drop (for a flaky failed run, ask it to
   re-check and report), and at once after a drop for infrastructure, which has nothing to fix (on the
-  head its window reported green, the window gets no update). If the guard denies the call, its reason says why (not ready yet, still queued,
+  head its window reported green, the window gets no update). A PR in a repository without CI is ready when
+  its window reported `ci: none` with nothing open and GitHub lists no checks on it: run `bosun pr-wait
+  <url> --until ready` first, and once it says done, propose and make the call the same way (the guard
+  looks at GitHub itself, and denies it while a check is listed). If the guard denies the call, its reason says why (not ready yet, still queued,
   its runs used, the time past): wait for the PR, or, for runs or time, propose it and ask me again. `bosun
   ledger pre-approvals` lists what holds and what waits on the phone; when I take it back ("stop
   re-queueing 5"), `bosun ledger pre-approve '<mypr id>' --revoke`. Never record one without my words in

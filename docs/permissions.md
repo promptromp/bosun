@@ -184,7 +184,7 @@ they come", in answer to a plan that named those pull requests, or naming each o
 by their `mypr:` ids, the calls (merge, ready or both: only what you named), until when and how many runs each. If
 neither of you named them ("all my PRs"), it shows that scope first and records it on your yes (`bosun ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until
 8h|2d|HH:MM|<ISO time>] [--runs N]`). Then, whenever one of them is ready (its window reported `--ci green` with
-nothing open), the orchestrator proposes the exact call and makes it with no new question, and lists it under
+nothing open, or `--ci none` with nothing open in a repository without CI), the orchestrator proposes the exact call and makes it with no new question, and lists it under
 *Handled automatically*. After a merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the
 window has fixed the conflict or failure and reported green again, and at once after a drop for infrastructure (no
 runner picked up a job): when the pull request's head is still the commit its window reported green on, the window
@@ -204,6 +204,10 @@ What bounds it, in code:
   `--undo`, never a message, comment or anything else.
 - **Until when.** 24 hours by default, at most 7 days; and at most N runs per pull request and call (3 by default, at
   most 10), since each queue drop costs a merge run.
+- **No CI.** A report of `--ci none` counts only once the guard has looked at the pull request on GitHub: no check
+  listed, mergeable, and both the report and the newest commit at least 5 minutes old, since GitHub lists a push's
+  checks a little after it. A pull request with any check listed, or one GitHub cannot be asked about, is refused.
+  This is for pre-approvals only: standing approvals still need `--ci green`.
 - **When.** Only on a ready pull request, and a second merge only after the last one failed or left the merge queue
   and the window reported green again since, so nothing is queued twice and nothing goes back unfixed.
 - **Your yes.** In chat: recorded only in the orchestrator's session, from your last prompt, answering a reply that
@@ -317,7 +321,7 @@ production credentials.
 These rules are the orchestrator's. Repo windows are not under its guard: they act by their task type's rules,
 which you approve in advance ([the task table](orchestrator.md#delegated-tasks-and-folder-trust)). Those let a
 `new-work` or `fix-my-pr` window mark its own draft pull request ready for review once CI is green on its last push
-and every test the task asked for passed; the guard keeps `gh pr ready` a proposal for the orchestrator's own
+(in a repository without checks: its tests pass there) and every test the task asked for passed; the guard keeps `gh pr ready` a proposal for the orchestrator's own
 calls.
 
 ## What the guard reads, and what stays best effort

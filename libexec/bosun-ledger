@@ -90,6 +90,7 @@
 #               [--runs N]
 #                                                I approved these calls on these PRs of mine ahead
 #                                                of time: when one is ready (CI green reported,
+#                                                or none where GitHub shows it gets no checks,
 #                                                nothing open) the guard lets its proposed `gh pr
 #                                                merge|ready <its URL>` through without a new yes,
 #                                                up to N runs per call (default 3, at most 10)
