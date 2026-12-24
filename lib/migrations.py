@@ -234,7 +234,8 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         None,
         "a repo window's start now fetches its checkout's default branch and fast-forwards the checkout to "
         "it, when it is on that branch with no changes in tracked files, so that the window reads the "
-        "current CLAUDE.md and project settings; BOSUN_FAST_FORWARD_CHECKOUTS=0 leaves checkouts as they are",
+        "current CLAUDE.md and project settings; BOSUN_FAST_FORWARD_CHECKOUTS=0 leaves checkouts as they are,"
+        " fast_forward: false in a window's sessions.yml entry that one",
     ),
     AddedKey(
         "BOSUN_CONNECTORS",

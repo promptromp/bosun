@@ -10,6 +10,12 @@ checkout a week behind main, so it never ran the edit hook merged in between.
 fetches the default branch and fast-forwards the checkout to it, only while it is on that branch with no
 changes in tracked files and is not the folder bosun itself runs from; anything else is left as it is.
 `facts` gathers what git says; `doctor_line` and `blocked` are pure over it.
+
+A window's sessions.yml entry may say `fast_forward: false` (or true), which wins over the config key for that
+window: for a checkout that something else runs from, such as a scheduled job, which a restart would otherwise
+move to code nobody deployed. So a false holds for every window that starts in that checkout, one with no
+entry included. A file that cannot be read, or another value, leaves the checkout as it is: never moved on a
+doubt.
 """
 
 from __future__ import annotations
@@ -18,9 +24,13 @@ import argparse
 import os
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+import sessions_file
 
 
 GIT_TIMEOUT = 10
@@ -28,6 +38,24 @@ GIT_TIMEOUT = 10
 FETCH_TIMEOUT = 15
 # A fetch at launch never waits for a password or a passphrase nobody types: it fails, and the window starts.
 FETCH_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
+
+KEY = "fast_forward"  # the sessions.yml key
+# What it may say: YAML's true and false (and so yes, no, on and off), the same words quoted, and the
+# config key's own 0 and 1.
+SAYS = {"true": True, "1": True, "false": False, "0": False}
+
+
+class Problem(Exception):
+    """The window's entry does not say whether its checkout may be moved; the text says why, in one line."""
+
+
+@dataclass(frozen=True)
+class Choice:
+    """What sessions.yml says of moving a window's checkout: yes, no (and <why>: the entry that says so), or
+    nothing (None), which leaves it to the config key."""
+
+    move: bool | None
+    why: str = ""
 
 
 @dataclass(frozen=True)
@@ -81,7 +109,7 @@ def fetched_at(top: Path) -> datetime | None:
 def facts(folder: Path) -> Facts | None:
     """What git says of <folder>'s checkout; None for no git checkout, one with no remote default branch, or
     one whose distance or changes git could not read (unknown: nothing is said of it, nor done to it)."""
-    top = git(folder, "rev-parse", "--show-toplevel")
+    top = top_of(folder)
     ref = default_ref(Path(top)) if top else None
     if not top or not ref:
         return None
@@ -99,23 +127,71 @@ def facts(folder: Path) -> Facts | None:
     )
 
 
+def top_of(folder: Path) -> str | None:
+    """The top of the work tree <folder> is in; None outside one."""
+    return git(folder, "rev-parse", "--show-toplevel")
+
+
+def says(entry: Mapping[str, Any]) -> bool | None:
+    """What a window's entry says of fast_forward; None without the key, Problem for neither yes nor no."""
+    if KEY not in entry:
+        return None
+    said = SAYS.get(str(entry[KEY]).lower())
+    if said is None:
+        raise Problem(f"{KEY} of {entry['name']} in sessions.yml must be true or false, not {entry[KEY]!r}")
+    return said
+
+
+def entries(path: Path) -> list[dict[str, Any]]:
+    """The windows sessions.yml at <path> lists; none without the file, Problem for one that does not read."""
+    try:
+        return sessions_file.document(path.read_text())[1]
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, sessions_file.Doubt) as exc:
+        raise Problem(f"could not read {path}: {exc}") from exc
+
+
+def choice(listed: Sequence[Mapping[str, Any]], window: str, folder: Path) -> Choice:
+    """What sessions.yml says of moving <folder>'s checkout for <window>: its own entry's fast_forward, but a
+    false of any window listed in the same checkout holds for every window that starts there (one opened with
+    `bosun send --new` has no entry of its own). Problem for a value there that is neither yes nor no."""
+    top = top_of(folder)
+    own = None
+    for entry in listed:
+        mine = entry["name"] == window
+        if KEY not in entry or not (
+            mine or (top and top_of(Path(str(entry.get("dir"))).expanduser()) == top)
+        ):
+            continue
+        said = says(entry)
+        if said is False:
+            return Choice(False, f"{KEY}: false for {entry['name']} in sessions.yml")
+        own = said if mine else own
+    return Choice(own)
+
+
 def on_default(found: Facts) -> bool:
     """Whether the checkout is on the default branch (main for origin/main)."""
     return found.branch == found.default_ref.split("/", 1)[-1]
 
 
-def doctor_line(window: str, found: Facts | None) -> tuple[str, str] | None:
+def doctor_line(window: str, found: Facts | None, kept: str = "") -> tuple[str, str] | None:
     """Doctor's line for <window>'s checkout: ("warn", ...) when it is on its default branch and behind it,
     ("ok", ...) when it is on it and current; None when there is nothing to say (no git checkout, no remote
-    default branch, or another branch, which is the window's own work)."""
+    default branch, or another branch, which is the window's own work). One <kept> back (why:
+    fast_forward: false) is no warning, and gets no pull to run: moving it is what sessions.yml holds off."""
     if found is None or not on_default(found):
         return None
     when = f"as of its last fetch, {found.fetched:%Y-%m-%d}" if found.fetched else "it never fetched"
     if found.behind == 0:
         return "ok", f"{window}: {found.top} is current with {found.default_ref} ({when})"
     change = "; it has uncommitted changes" if found.changed else ""
+    behind = f"{window}: {found.top} is {found.behind} commit(s) behind {found.default_ref} ({when}){change}"
+    if kept:
+        return "ok", f"{behind}; bosun leaves it there ({kept})"
     return "warn", (
-        f"{window}: {found.top} is {found.behind} commit(s) behind {found.default_ref} ({when}){change}; "
+        f"{behind}; "
         "the window reads CLAUDE.md and .claude/settings.json from it when it starts: "
         f"git -C {found.top} pull --ff-only, then restart the window"
     )
@@ -166,27 +242,46 @@ def update(folder: Path, bosun_root: Path) -> str:
     return f"fast-forwarded {found.top} to {found.default_ref} ({found.behind} commit(s))"
 
 
+def launch_line(args: argparse.Namespace) -> str:
+    """The `update` command: what it did, or why it left the checkout as it is; "" when there is nothing to
+    say (a config key of 0 included, which holds for every window)."""
+    folder = Path(args.dir).expanduser()
+    try:
+        found = choice(entries(Path(args.sessions_file)), args.window, folder)
+    except Problem as problem:
+        return f"{folder} is left as it is: {problem}"
+    if found.move is False:
+        return f"{folder} is left as it is ({found.why})"
+    return update(folder, Path(args.bosun_root)) if found.move or args.default != "0" else ""
+
+
+def doctor_says(args: argparse.Namespace) -> str:
+    """The `doctor` command: the window's line, as level, tab, text; "" when there is nothing to say."""
+    folder = Path(args.dir).expanduser()
+    try:
+        kept = choice(entries(Path(args.sessions_file)), args.window, folder).why
+    except Problem as problem:
+        return f"warn\t{args.window}: a launch leaves its checkout as it is: {problem}"
+    return "\t".join(doctor_line(args.window, facts(folder), kept) or ())
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="window_checkout.py")
     sub = parser.add_subparsers(dest="command", required=True)
     doctor = sub.add_parser(
         "doctor", help="doctor's line for a window's checkout: ok or warn, a tab, the line"
     )
-    doctor.add_argument("--window", required=True)
-    doctor.add_argument("--dir", required=True)
     updating = sub.add_parser("update", help="fetch and fast-forward a window's checkout; prints what it did")
-    updating.add_argument("--dir", required=True)
     updating.add_argument("--bosun-root", required=True)
+    updating.add_argument("--default", default="1", help="BOSUN_FAST_FORWARD_CHECKOUTS")
+    for command in (doctor, updating):
+        command.add_argument("--window", required=True)
+        command.add_argument("--dir", required=True)
+        command.add_argument("--sessions-file", required=True)
     args = parser.parse_args(argv)
-    folder = Path(args.dir).expanduser()
-    if args.command == "update":
-        said = update(folder, Path(args.bosun_root))
-        if said:
-            print(said)
-        return 0
-    line = doctor_line(args.window, facts(folder))
-    if line:
-        print("\t".join(line))
+    said = launch_line(args) if args.command == "update" else doctor_says(args)
+    if said:
+        print(said)
     return 0
 
 

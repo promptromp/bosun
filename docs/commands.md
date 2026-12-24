@@ -238,7 +238,7 @@ that agent instead of the configured one): only a conversation bosun started for
 conversation's name and the orchestrator's policy text left out). A repo window's launch first makes the folder its
 worktrees go in, beside its repository (`<repository>.worktrees`;
 [Permissions](permissions.md#what-each-window-can-reach)), and before that brings a checkout on its default branch up
-to date with it, a fetch (at most 15 seconds) and a fast-forward
+to date with it, a fetch (at most 15 seconds) and a fast-forward, unless its entry says `fast_forward: false`
 ([Checkouts](configuration.md#checkouts-a-repo-window-starts-on-the-current-default-branch)). `--fingerprint` prints the fingerprint a launch would
 record now, and launches nothing; one the launch would refuse exits 4 with the reason last on stderr, which an update
 shows for a window it leaves running.

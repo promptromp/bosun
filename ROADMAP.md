@@ -1607,7 +1607,8 @@ line limit again. Design: [design/window-checkouts.md](docs/design/window-checko
 **Done:** `bosun launch` fetches a repo window's default branch and fast-forwards its checkout before the agent
 starts (`lib/window_checkout.py`; on its default branch only, no changes in tracked files, never the folder bosun
 runs from; `BOSUN_FAST_FORWARD_CHECKOUTS`, on by default, your choice of 2026-12-20); `bosun doctor` warns of a
-checkout behind its default branch.
+checkout behind its default branch. `fast_forward: false` in a window's `sessions.yml` entry keeps a checkout that
+something else runs from (a scheduled job) where it is (2026-12-24).
 
 **Open:**
 

@@ -28,7 +28,8 @@
 #
 # Before that, a repo window's checkout on its default branch is fetched and fast-forwarded to it, so the window
 # reads the current CLAUDE.md and project settings: never with changes in tracked files, never the folder bosun
-# runs from, and the log says what it did (BOSUN_FAST_FORWARD_CHECKOUTS=0: never; docs/configuration.md).
+# runs from, and the log says what it did (BOSUN_FAST_FORWARD_CHECKOUTS=0: never; `fast_forward: false` in a
+# window's sessions.yml entry: never for that one; docs/configuration.md).
 #
 # The orchestrator window is special: it runs a fresh conversation named <name>-YYYY-MM-DD each
 # day (the ledger carries state across days), uses BOSUN_ORCHESTRATOR_FLAGS instead of
@@ -263,12 +264,14 @@ make_worktrees_folder() {
 # A repo window's checkout brought up to its default branch before its agent reads CLAUDE.md and its project
 # settings there (lib/window_checkout.py update): a fetch, then a fast-forward, only on that branch, with no
 # changes in tracked files, and never the folder bosun runs from. What it did, or why not, is a line in the log;
-# the window starts whatever happens. Never for the orchestrator, nothing with BOSUN_FAST_FORWARD_CHECKOUTS=0.
+# the window starts whatever happens. Never for the orchestrator; nothing with BOSUN_FAST_FORWARD_CHECKOUTS=0,
+# unless the window's sessions.yml entry says otherwise (`fast_forward`, which wins; a false there holds for every
+# window started in that checkout; one it cannot read: nothing).
 update_checkout() {
   local said
   is_orchestrator "$name" && return 0
-  [ "$BOSUN_FAST_FORWARD_CHECKOUTS" != 0 ] || return 0
-  said="$(python3 "$BOSUN_ROOT/lib/window_checkout.py" update --dir "$PWD" --bosun-root "$BOSUN_ROOT" </dev/null 2>&1)"
+  said="$(python3 "$BOSUN_ROOT/lib/window_checkout.py" update --window "$name" --dir "$PWD" --bosun-root "$BOSUN_ROOT" \
+    --sessions-file "$BOSUN_SESSIONS_FILE" --default "$BOSUN_FAST_FORWARD_CHECKOUTS" </dev/null 2>&1)"
   [ -z "$said" ] || log "'$name': $said"
 }
 

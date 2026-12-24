@@ -225,6 +225,7 @@ class SessionsTest(unittest.TestCase):
             (["unknown=1"], "is not a field.*allow only by hand"),
             (["effort=huge"], "effort must be one of"),
             (["harness=other"], "harness must be one of"),
+            (["fast_forward=false"], "is not a field bosun config sets"),
             (["model=a b"], "cannot be a model"),
             (["dir= "], "folder"),
             (["dir"], "<key>=<value>"),

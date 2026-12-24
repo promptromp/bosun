@@ -147,7 +147,7 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   works and a window gets real replies (signals combined, the check-in gate, `login.json`). `lib/orphans.py`:
   the helpers a pane's shell leaves behind (`bosun orphans`). `lib/repo_mask.py`:
   the one repo-mask implementation. `lib/window_checkout.py`: a repo window's checkout brought up to its default branch at
-  launch (`update_checkout` in `libexec/bosun-launch`, `BOSUN_FAST_FORWARD_CHECKOUTS`) and doctor's line for one behind
+  launch (`update_checkout` in `libexec/bosun-launch`, `BOSUN_FAST_FORWARD_CHECKOUTS`, a window's own `fast_forward` in `sessions.yml`) and doctor's line for one behind
   (`check_window_checkouts`); design `docs/design/window-checkouts.md`. `lib/watchdog.py`: the watchdog's table of checks (`CHECKS`),
   awake window, de-dup state and alert sinks; `libexec/bosun-watchdog` only collects the live
   facts (tmux windows, the Claude in each, the check-in loop, launchd) for it; `lib/dialog_waits.py` is its `waiting`

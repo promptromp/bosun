@@ -110,11 +110,111 @@ def test_a_checkout_that_never_fetched_says_so() -> None:
 def test_the_command_prints_the_line(clones: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
     window, other = clones
     moved_on(window, other, 1)
-    assert window_checkout.main(["doctor", "--window", "w", "--dir", str(window)]) == 0
+    sessions = ["--sessions-file", str(window.parent / "none.yml")]
+    assert window_checkout.main(["doctor", "--window", "w", "--dir", str(window), *sessions]) == 0
     assert capsys.readouterr().out.startswith("warn\tw: ")
 
 
 ELSEWHERE = Path("/nonexistent/bosun-root")
+
+
+def launch(
+    folder: Path, sessions: Path, capsys: pytest.CaptureFixture[str], window: str = "w", default: str = "1"
+) -> str:
+    """What `update` prints as `bosun launch` runs it for <window> in <folder>."""
+    given = ["--window", window, "--dir", str(folder), "--sessions-file", str(sessions)]
+    code = window_checkout.main(["update", *given, "--bosun-root", str(ELSEWHERE), "--default", default])
+    assert code == 0, "a launch goes on whatever happens"
+    return capsys.readouterr().out.strip()
+
+
+def doctor(folder: Path, sessions: Path, capsys: pytest.CaptureFixture[str], window: str = "w") -> str:
+    given = ["--window", window, "--dir", str(folder), "--sessions-file", str(sessions)]
+    assert window_checkout.main(["doctor", *given]) == 0
+    return capsys.readouterr().out.strip()
+
+
+def listed(folder: Path, says: str = "") -> Path:
+    """A sessions.yml beside <folder> that lists window w there, with the line <says>, and one elsewhere."""
+    path = folder.parent / "sessions.yml"
+    entry = f"  - name: w\n    dir: {folder}\n" + (f"    {says}\n" if says else "")
+    path.write_text(f"sessions:\n{entry}  - name: api\n    dir: {folder.parent / 'other'}\n")
+    return path
+
+
+@pytest.fixture
+def behind(clones: tuple[Path, Path]) -> Path:
+    """The window's checkout, one commit behind upstream, which it has fetched."""
+    moved_on(*clones, 1)
+    return clones[0]
+
+
+@pytest.mark.parametrize("value", ["false", "no", "off", '"false"', "False", "0"])
+def test_a_window_keeps_its_checkout(behind: Path, value: str, capsys: pytest.CaptureFixture[str]) -> None:
+    before = git(behind, "rev-parse", "HEAD")
+    sessions = listed(behind, f"fast_forward: {value}")
+    said = launch(behind, sessions, capsys)
+    assert said == f"{behind} is left as it is (fast_forward: false for w in sessions.yml)"
+    assert git(behind, "rev-parse", "HEAD") == before
+
+
+def test_a_kept_checkout_is_not_even_fetched(
+    clones: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    window, other = clones
+    commit(other, "later")
+    git(other, "push", "-q", "origin", "main")
+    before = git(window, "rev-parse", "origin/main")
+    launch(window, listed(window, "fast_forward: false"), capsys)
+    assert git(window, "rev-parse", "origin/main") == before
+
+
+def test_it_holds_for_any_window_started_in_that_checkout(
+    behind: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = git(behind, "rev-parse", "HEAD")
+    sessions = listed(behind, "fast_forward: false")
+    (behind / "docs").mkdir()
+    for folder in (
+        behind,
+        behind / "docs",
+    ):  # `send --new` lists no entry; a folder inside is the same checkout
+        assert "fast_forward: false for w" in launch(folder, sessions, capsys, window="w-review")
+    assert git(behind, "rev-parse", "HEAD") == before
+
+
+def test_another_windows_entry_does_not_keep_it(behind: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    sessions = listed(behind)
+    for says in ("fast_forward: false", "fast_forward: maybe"):  # api's, whose checkout is another
+        sessions.write_text(sessions.read_text() + f"    {says}\n")
+        assert "is left as it is" not in launch(behind, sessions, capsys)
+        sessions.write_text(sessions.read_text().replace(f"    {says}\n", ""))
+    assert git(behind, "rev-parse", "HEAD") == git(behind, "rev-parse", "origin/main")
+
+
+def test_the_entry_wins_over_the_config_key(behind: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    before = git(behind, "rev-parse", "HEAD")
+    assert launch(behind, listed(behind), capsys, default="0") == ""
+    assert launch(behind, behind / "none.yml", capsys, default="0") == ""
+    assert git(behind, "rev-parse", "HEAD") == before
+    assert "fast-forwarded" in launch(behind, listed(behind, "fast_forward: true"), capsys, default="0")
+
+
+@pytest.mark.parametrize("says", ["fast_forward: maybe", "fast_forward:", "fast_forward: [false]", "dir: ]"])
+def test_a_doubt_leaves_it_as_it_is(behind: Path, says: str, capsys: pytest.CaptureFixture[str]) -> None:
+    before = git(behind, "rev-parse", "HEAD")
+    sessions = listed(behind, says)
+    said = launch(behind, sessions, capsys)
+    assert said.startswith(f"{behind} is left as it is: ") and "\n" not in said
+    assert git(behind, "rev-parse", "HEAD") == before
+    assert doctor(behind, sessions, capsys).startswith("warn\tw: a launch leaves its checkout as it is: ")
+
+
+def test_doctor_offers_no_pull_for_a_kept_checkout(behind: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    said = doctor(behind, listed(behind, "fast_forward: false"), capsys)
+    assert said.startswith(f"ok\tw: {behind} is 1 commit(s) behind origin/main (as of its last fetch, ")
+    assert said.endswith("; bosun leaves it there (fast_forward: false for w in sessions.yml)")
+    assert "pull --ff-only" not in said
 
 
 def test_update_fast_forwards_a_checkout_behind_its_default_branch(clones: tuple[Path, Path]) -> None:
@@ -161,8 +261,7 @@ def test_a_fetch_that_fails_leaves_it_as_it_is(clones: tuple[Path, Path]) -> Non
 
 
 def test_update_says_nothing_outside_a_checkout(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert window_checkout.main(["update", "--dir", str(tmp_path), "--bosun-root", str(ELSEWHERE)]) == 0
-    assert capsys.readouterr().out == ""
+    assert launch(tmp_path, tmp_path / "none.yml", capsys) == ""
 
 
 def test_what_git_cannot_read_is_unknown(clones: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
