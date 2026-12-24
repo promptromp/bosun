@@ -192,8 +192,11 @@ is not asked again.
 
 **On the phone.** Ask for it there ("send it to my phone") and the orchestrator offers it (`bosun ledger pre-approve
 <id>... --offer`): bosun's iPhone app shows a card that lists every pull request it covers, the calls and when it
-ends, written by bosun from the offer itself; Approve behind Face ID records it, Reject declines it. A newer offer
-replaces an older one, and an offer whose time passed or whose pull request closed is gone from the phone.
+ends, written by bosun from the offer itself; Approve behind Face ID records it, Reject declines it. You can also say
+yes in chat, in any words typed after the offer ("Re 62 and 69 - approved"): the offer already names the pull requests,
+the calls, the end time and the runs, so your words need not. A pull request your words leave out is not covered. When
+your words cannot be counted, the orchestrator asks you one question, with all of that filled in, in the same reply.
+A newer offer replaces an older one, and an offer whose time passed or whose pull request closed is gone from the phone.
 
 What bounds it, in code:
 
@@ -210,8 +213,10 @@ What bounds it, in code:
   This is for pre-approvals only: standing approvals still need `--ci green`.
 - **When.** Only on a ready pull request, and a second merge only after the last one failed or left the merge queue
   and the window reported green again since, so nothing is queued twice and nothing goes back unfixed.
-- **Your yes.** In chat: recorded only in the orchestrator's session, from your last prompt, answering a reply that
-  named every one of those pull requests; refused from a terminal. Your words are checked against that session's
+- **Your yes.** In chat: recorded only in the orchestrator's session, from your last prompt, naming every one of those
+  pull requests or answering a reply that did; or, when each of them has an open offer with the same calls, end time and
+  runs, from words you typed after the offers. Refused from a terminal and from a repo window, and a message sent from
+  the phone never counts. Your words are checked against that session's
   transcript at each run, so a pre-approval outlives the morning restart. On the phone: your Approve behind Face ID,
   which only `bosun phone answer` records (the guard keeps that command to the phone relay).
 - **Each call.** The guard still lets only a recorded proposal's exact call through, once.

@@ -443,6 +443,24 @@ verified when recorded), not in the calling session's: the orchestrator starts a
 after an update, and a grant meant for "as they come" has to outlive that. A forged grant still needs my words in a
 session's transcript, naming those PRs or after a reply naming them.
 
+**A chat yes to an offer** (2026-12-24). Two PRs were each offered on the phone, 45 minutes apart, and I answered a
+later plan in chat by its line numbers. Neither my words nor the reply before them named the PRs, so the quote was
+refused and both waited overnight. An open offer already fixes what a name would have: the PRs, the calls, until when
+and the runs. So when every PR of the call has one (`approvals.offers_on`) and the call's terms are the offers', my
+words need only pass the check of `ledger approve`: typed in the orchestrator's session after the last of those offers
+(`approvals.offer_words_since`), not in my last prompt, and with no PR named. `--action`, `--until` and `--runs` left
+out are each PR's own offer's, since two offers of 24 hours never end at the same time; one that is given must be equal
+to every offer's. With other terms, or a PR with no open offer, the rule above holds. Which PRs my words say yes to is
+still the orchestrator's reading: it names only those in the call, and leaving a PR out of an offer that covers several
+ends that offer for the rest. The grant keeps the offer's time as `since`, so the guard's check at each run is the same.
+`ledger pre-approve --revoke` ends an open offer as well as a grant.
+
+A refusal prints the one question to ask me (`approvals.ahead_question`: the PRs by id, the calls, until when, the
+runs) and the command that records my yes, and tells the orchestrator to ask it in the same reply. The question names
+each PR, so a bare "yes" to it counts. Words from another window never do: the command is refused where bosun knows the
+window is not the orchestrator's (`from_repo_window`) or the session's transcript is not in the orchestrator's folder
+(`granting_session`). Until then a repo window's own words could record one, if they named the PRs.
+
 **Where it shows.** A proposal a live grant covers (`approvals.covered`: in scope, runs left) waits on bosun, not on
 me: `needs_you_now` and `label_now` ("pre-approved until <time>: bosun makes the call once the PR is ready") are what
 `ledger list`, `ledger.md`, the console's *Needs you* and the phone's proposals use. On the phone such a proposal

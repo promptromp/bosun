@@ -7,6 +7,7 @@ on."""
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 import unittest
 from dataclasses import replace
@@ -17,8 +18,11 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import activity
 import agent_state
 import approvals
+import claude_state
+import events
 import ledger
 import phone_answer
 import phone_live
@@ -495,6 +499,154 @@ class PhoneOfferTest(PreApprovalTestCase):
         self.ready()
         run("propose", PR, "--run", MERGE)
         self.assertIn("does not count", self.denial(self.merge_call()) or "")
+
+
+OFFERED = timedelta(hours=2)  # how long ago the first PR was offered
+SAID = "Re 62, 63, 69 and 76 - approved all"
+
+
+class ChatYesToOfferTest(PreApprovalTestCase):
+    """My yes in chat to pre-approvals offered on the phone: the offers name the PRs and the terms, so my
+    words typed after them count, as for `ledger approve`."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.start = datetime.now(UTC).replace(microsecond=0) - OFFERED
+
+    def offer(self, *ids: str, after: timedelta = timedelta(0), extra: tuple[str, ...] = ()) -> str:
+        """Offer <ids> as of <after> the start; its end time."""
+        at = self.start + after
+        with (
+            mock.patch.object(ledger, "datetime", wraps=datetime) as clock,
+            mock.patch.object(ledger, "now", return_value=at.isoformat(timespec="seconds")),
+        ):
+            clock.now.return_value = at
+            run("pre-approve", *ids, "--offer", *extra)
+        offer = approvals.latest_offer(self.item(ids[0]))
+        assert offer is not None
+        return offer.until
+
+    def two_offers(self) -> tuple[str, str]:
+        """An offer on each PR, 45 minutes apart, other replies in between: no reply names either PR."""
+        first = self.offer(PR)
+        self.said("how is the export going?", timedelta(minutes=20), "It is still running.")
+        second = self.offer(OTHER_PR, after=timedelta(minutes=45))
+        return first, second
+
+    def said(self, text: str, after: timedelta, then: str = "Here is what waits, 62 to 76.") -> None:
+        at = self.start + after
+        self.say(typed(text, at), reply(then, at + timedelta(seconds=10)))
+
+    def grants(self) -> dict[str, approvals.Grant | None]:
+        moment = datetime.now(UTC)
+        return {i: approvals.live_grant(self.item(i), moment) for i in (PR, OTHER_PR)}
+
+    def refusal(self, *args: str) -> str:
+        with self.assertRaises(ledger.LedgerError) as caught:
+            run("pre-approve", *args)
+        self.assertEqual(self.grants(), {PR: None, OTHER_PR: None})
+        return str(caught.exception)
+
+    def test_one_yes_after_two_offers_grants_both_on_each_offers_terms(self) -> None:
+        first, second = self.two_offers()
+        self.assertNotEqual(first, second)
+        self.said(SAID, timedelta(minutes=100))
+        self.said("and what is the weather?", timedelta(minutes=110))  # not my last prompt either
+        out = run("pre-approve", PR, OTHER_PR, "--quote", SAID)
+        self.assertIn(f"merge on {PR} until {first}", out)
+        self.assertIn(f"merge on {OTHER_PR} until {second}", out)
+        grants = self.grants()
+        self.assertEqual({i: g.until if g else "" for i, g in grants.items()}, {PR: first, OTHER_PR: second})
+        self.assertNotIn("offered on the phone", run("pre-approvals"))
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        self.assertTrue(self.allowed(self.merge_call()))  # the guard takes the same words at the call
+
+    def test_a_pr_my_reply_excludes_is_not_granted(self) -> None:
+        self.two_offers()
+        said = "Re 62, 63 and 69 - approved, but hold 76 for now"
+        self.said(said, timedelta(minutes=100))
+        run("pre-approve", PR, "--quote", "Re 62, 63 and 69 - approved")
+        grants = self.grants()
+        self.assertIsNotNone(grants[PR])
+        self.assertIsNone(grants[OTHER_PR])
+        run("propose", OTHER_PR, "--run", MERGE.replace(PR_URL, OTHER_URL))
+        self.ready(OTHER_PR)
+        self.assertFalse(self.allowed(self.merge_call(MERGE.replace(PR_URL, OTHER_URL))))
+        self.assertIn(f"offered on the phone: merge on {OTHER_PR}", run("pre-approvals"))
+        self.assertIn(OTHER_PR, run("pre-approve", OTHER_PR, "--revoke"))  # which takes the offer back
+        self.assertEqual(self.grants()[OTHER_PR], None)
+        self.assertNotIn("offered on the phone", run("pre-approvals"))
+
+    def test_leaving_a_pr_out_of_one_shared_offer_ends_the_offer_for_it(self) -> None:
+        self.offer(PR, OTHER_PR)
+        self.said("yes to the first one only", timedelta(minutes=5))
+        run("pre-approve", PR, "--quote", "yes to the first one only")
+        with self.assertRaisesRegex(ledger.LedgerError, "does not count"):
+            run("pre-approve", OTHER_PR, "--quote", "yes to the first one only")
+        self.assertIsNone(self.grants()[OTHER_PR])
+
+    def test_the_calls_terms_must_be_the_offers(self) -> None:
+        until = self.offer(PR, OTHER_PR, extra=("--action", "merge,ready", "--runs", "2"))
+        self.said(SAID, timedelta(minutes=5))
+        for other in (("--until", "20h"), ("--runs", "3"), ("--action", "merge")):
+            with self.subTest(other=other):
+                why = self.refusal(PR, OTHER_PR, "--quote", SAID, *other)
+                self.assertIn("without --action, --until and --runs", why)
+        same = ("--action", "ready,merge", "--until", until, "--runs", "2")
+        run("pre-approve", PR, OTHER_PR, "--quote", SAID, *same)
+        for grant in self.grants().values():
+            assert grant is not None
+            self.assertEqual((grant.action, grant.until, grant.runs), ("merge,ready", until, 2))
+
+    def test_without_an_open_offer_on_every_pr_the_names_are_needed(self) -> None:
+        self.said(SAID, timedelta(minutes=5))
+        self.offer(PR, after=timedelta(minutes=10))
+        self.refusal(PR, "--quote", SAID)  # my words came before the offer
+        self.said(SAID, timedelta(minutes=20))
+        self.refusal(PR, OTHER_PR, "--quote", SAID)  # one was never offered
+        run("pre-approve", PR, "--revoke")
+        self.refusal(PR, "--quote", SAID)  # taken back
+        self.offer(PR, after=timedelta(minutes=12), extra=("--until", "1h"))
+        self.refusal(PR, "--quote", SAID)  # its time has passed
+
+    def test_words_that_are_not_mine_in_the_orchestrator_never_count(self) -> None:
+        self.offer(PR)
+        self.said(SAID, timedelta(minutes=5))
+        phone = approvals.Speaker(phone=frozenset({activity.prompt_hash(SAID)}))
+        with mock.patch.object(events, "speaker", return_value=phone):
+            self.refusal(PR, "--quote", SAID)
+        with mock.patch.multiple(ledger.STORE, caller_window="exporter", orchestrator="orchestrator"):
+            self.assertIn("another window", self.refusal(PR, "--quote", SAID))
+        home = str(Path(self.tmp.name) / "repos")
+        with mock.patch.object(ledger.STORE, "orchestrator_dir", home):
+            self.assertIn("another window", self.refusal(PR, "--quote", SAID))
+            with mock.patch.object(claude_state, "project_dir", return_value=self.transcript.parent):
+                run("pre-approve", PR, "--quote", SAID)
+        self.assertIsNotNone(self.grants()[PR])
+
+    def test_a_refusal_asks_one_question_that_a_bare_yes_answers(self) -> None:
+        self.said("fine, go ahead", timedelta(minutes=5))
+        why = self.refusal(PR, OTHER_PR, "--quote", "fine, go ahead", "--runs", "2", "--until", "8h")
+        self.assertIn("in this same reply", why)
+        question = next(line.strip() for line in why.splitlines() if line.strip().startswith("May bosun"))
+        for part in (f"merge {PR}, {OTHER_PR} until ", "up to 2 run(s)", "without asking you again?"):
+            self.assertIn(part, question)
+        self.said("what else?", timedelta(minutes=116), question)
+        self.said("yes", timedelta(minutes=118))
+        command = why.rsplit("Once I say yes: bosun ledger ", 1)[1].replace("<my words>", "yes")
+        run(*shlex.split(command))
+        for grant in self.grants().values():
+            assert grant is not None
+            self.assertEqual((grant.action, grant.runs), ("merge", 2))
+
+    def test_the_question_holds_each_offers_own_terms(self) -> None:
+        first, second = self.two_offers()
+        why = self.refusal(PR, OTHER_PR, "--quote", "words I never typed")
+        self.assertEqual(why.count("May bosun"), 1)
+        for item_id, until in ((PR, first), (OTHER_PR, second)):
+            self.assertIn(f"--until {until} --runs 3", why)
+            self.assertIn(f"pre-approve '{item_id}' --quote", why)
 
 
 class PureTest(unittest.TestCase):

@@ -2736,29 +2736,93 @@ def ahead_items(ledger: Ledger, ids: list[str], actions: str) -> list[Item]:
     return found
 
 
-def grant_words(
-    ids: list[str], quote: str, session: SessionPrompts | None, moment: datetime
-) -> tuple[str, str, bool]:
-    """(since, transcript, verified) for a pre-approval quoting <quote>: checked in the session that records
-    it, where my words must be in my last prompt and every covered PR named, in them or in the reply they
-    answered (approvals.grant_anchor). Refused from a terminal: a grant outlives the session, so its words
-    are checked when it is recorded."""
+def asked_terms(args: argparse.Namespace, moment: datetime) -> approvals.AheadTerms:
+    """The call's --action, --until and --runs, each its default when left out."""
+    runs = approvals.DEFAULT_AHEAD_RUNS if args.runs is None else args.runs
+    if not 1 <= runs <= approvals.MAX_AHEAD_RUNS:
+        raise LedgerError(f"--runs takes 1 to {approvals.MAX_AHEAD_RUNS} runs per PR")
+    until = parse_until(args.until, moment).astimezone(UTC).isoformat(timespec="seconds")
+    return approvals.AheadTerms(args.action or approvals.DEFAULT_AHEAD_ACTION, until, runs)
+
+
+def offered_terms(
+    offers: Mapping[str, approvals.Offer], args: argparse.Namespace, asked: approvals.AheadTerms
+) -> dict[str, approvals.AheadTerms]:
+    """Each PR's terms as its own open offer has them, when the call's terms are the same (one left out is the
+    offer's); {} when one it gives differs from any offer's, or with no offers."""
+    terms = {i: approvals.AheadTerms(offer.action, offer.until, offer.runs) for i, offer in offers.items()}
+    same = all(
+        (not args.action or t.action == asked.action)
+        and (not args.until or t.until == asked.until)
+        and (args.runs is None or t.runs == asked.runs)
+        for t in terms.values()
+    )
+    return terms if same else {}
+
+
+def granting_session(session: SessionPrompts | None) -> SessionPrompts:
+    """The orchestrator's session, where a pre-approval is recorded: a grant outlives the session, so its
+    words are checked when it is recorded. Refused from a terminal and from any other window, whose words are
+    never a yes: by its name (from_repo_window) and by where its transcript stands."""
     if session is None or session.replies is None:
         raise LedgerError(
             "a pre-approval is recorded in the orchestrator's session, where I gave it, so that bosun can "
             "check my words there; nothing was recorded"
         )
-    anchor = approvals.grant_anchor(ids, session.prompts, session.speaker, session.replies, moment, quote)
+    home = claude_state.project_dir(STORE.orchestrator_dir) if STORE.orchestrator_dir else None
+    if from_repo_window() or (home is not None and Path(session.transcript).parent != home):
+        raise LedgerError(
+            "a pre-approval is recorded only in the orchestrator's session: words typed in another window "
+            "are not my yes to one; nothing was recorded"
+        )
+    return session
+
+
+def grant_terms(
+    ledger: Ledger, args: argparse.Namespace, quote: str, session: SessionPrompts, moment: datetime
+) -> tuple[str, dict[str, approvals.AheadTerms]]:
+    """(since, each PR's terms) for a pre-approval quoting <quote>. When every PR has an open offer of the
+    call's terms, my words typed after the offers will do (approvals.offer_words_since); else they must be
+    in my last prompt, with every PR named, in them or in the reply they answered (approvals.grant_anchor).
+    Refused otherwise, with the question to ask me."""
+    ids = list(dict.fromkeys(args.ids))
+    asked = asked_terms(args, moment)
+    offers = approvals.offers_on(ids, ledger["items"], moment)
+    offered = offered_terms(offers, args, asked)
+    answered = approvals.offer_words_since(offers, quote, session.prompts, session.speaker, moment)
+    if offered and answered:
+        return answered, offered
+    replies = session.replies or list
+    anchor = approvals.grant_anchor(ids, session.prompts, session.speaker, replies, moment, quote)
     words = {"at": moment.isoformat(timespec="seconds"), "quote": quote}
-    if anchor is None or not approvals.quote_verified(
+    if anchor is not None and approvals.quote_verified(
         words, anchor.isoformat(), session.prompts, session.speaker
     ):
-        raise LedgerError(
-            f"the quote {quote!r} does not count as my pre-approval of {', '.join(ids)} in this session, so "
-            "nothing was recorded: it must be my words in my last prompt, and name every one of these PRs "
-            f"(its number will do) or answer a reply that named them ({approval_words.QUOTE_RULE})"
-        )
-    return anchor.isoformat(timespec="seconds"), session.transcript, True
+        return anchor.isoformat(timespec="seconds"), dict.fromkeys(ids, asked)
+    raise LedgerError(
+        grant_refusal(quote, offered or dict.fromkeys(ids, asked), other_terms=bool(answered and not offered))
+    )
+
+
+def grant_refusal(quote: str, terms: Mapping[str, approvals.AheadTerms], *, other_terms: bool) -> str:
+    """Why <quote> records no pre-approval on <terms>, and the one question to ask me. <other_terms>: my words
+    do follow an open offer on every PR, but the call's terms are not the offers'."""
+    retry = (
+        " Every one of these PRs has an open offer made before those words, with other terms than this "
+        "call's: if my words said yes to these PRs, run it again without --action, --until and --runs, which "
+        "takes each offer's own. Otherwise ask."
+        if other_terms
+        else ""
+    )
+    return (
+        f"the quote {quote!r} does not count as my pre-approval of {', '.join(terms)} in this session, so "
+        "nothing was recorded: it must be my words typed after an open offer of the same terms on every one "
+        "of these PRs, or be in my last prompt and name every one of them (its number will do) or answer a "
+        f"reply that named them ({approval_words.QUOTE_RULE}).{retry}\n"
+        "Ask me this one question in this same reply, as written; do not leave it for later:\n"
+        f"  {approvals.ahead_question(terms)}\n"
+        f"Once I say yes: {approvals.ahead_commands(terms)}"
+    )
 
 
 def cmd_pre_approve(args: argparse.Namespace) -> str:
@@ -2772,23 +2836,27 @@ def cmd_pre_approve(args: argparse.Namespace) -> str:
         raise LedgerError(
             f"--quote takes my exact words as I typed them (1 to {MAX_QUOTE_LENGTH} characters)"
         )
-    if not 1 <= args.runs <= approvals.MAX_AHEAD_RUNS:
-        raise LedgerError(f"--runs takes 1 to {approvals.MAX_AHEAD_RUNS} runs per PR")
     moment = datetime.now(UTC).replace(microsecond=0)
-    until = parse_until(args.until, moment).astimezone(UTC).isoformat(timespec="seconds")
-    session = approving_session()
+    asked = asked_terms(args, moment)
+    session = granting_session(approving_session())
     with locked_ledger(write=True) as ledger:
-        items = ahead_items(ledger, args.ids, args.action)
-        since, transcript, verified = grant_words(args.ids, quote, session, moment)
-        at = moment.isoformat(timespec="seconds")
-        grant = approvals.Grant(at, quote, args.action, until, args.runs, since, transcript, False)
-        for item in items:
+        ahead_items(ledger, args.ids, asked.action)
+        since, terms = grant_terms(ledger, args, quote, session, moment)
+        for item_id, given in terms.items():
+            [item] = ahead_items(ledger, [item_id], given.action)
+            at = moment.isoformat(timespec="seconds")
+            grant = approvals.Grant(
+                at, quote, given.action, given.until, given.runs, since, session.transcript, False
+            )
             record(item, approvals.PRE_APPROVED, quote, **approvals.grant_entry(grant))
-            if verified:  # stamped with the entry's own time, which Grant.of compares it with
-                item["history"][-1][approvals.VERIFIED_KEY] = item["history"][-1]["at"]
+            # stamped with the entry's own time, which Grant.of compares it with
+            item["history"][-1][approvals.VERIFIED_KEY] = item["history"][-1]["at"]
+    scope = "; ".join(
+        f"{given.action} on {', '.join(ids)} until {given.until}, up to {given.runs} run(s) each"
+        for given, ids in approvals.by_terms(terms)
+    )
     return (
-        f"ok: pre-approved {args.action} on {', '.join(i['id'] for i in items)} until {until}, up to "
-        f"{args.runs} run(s) each. When one is ready (its window reports CI green, or "
+        f"ok: pre-approved {scope}. When one is ready (its window reports CI green, or "
         "none in a repository without CI, with nothing open), propose the exact call "
         "(bosun ledger propose '<id>' --run '<command>') and make it: no new yes is needed"
     )
@@ -2808,18 +2876,18 @@ def offer_grant(args: argparse.Namespace) -> str:
         raise LedgerError(
             "those PRs' names are too long for one card to list them all; offer fewer at a time"
         )
-    if not 1 <= args.runs <= approvals.MAX_AHEAD_RUNS:
-        raise LedgerError(f"--runs takes 1 to {approvals.MAX_AHEAD_RUNS} runs per PR")
     moment = datetime.now(UTC).replace(microsecond=0)
-    until = parse_until(args.until, moment).astimezone(UTC).isoformat(timespec="seconds")
-    offer = approvals.Offer(moment.isoformat(timespec="seconds"), tuple(ids), args.action, until, args.runs)
+    asked = asked_terms(args, moment)
+    at = moment.isoformat(timespec="seconds")
+    offer = approvals.Offer(at, tuple(ids), asked.action, asked.until, asked.runs)
     with locked_ledger(write=True) as ledger:
-        for item in ahead_items(ledger, ids, args.action):
+        for item in ahead_items(ledger, ids, asked.action):
             record(item, approvals.PRE_APPROVAL_OFFERED, "offered for my yes on the phone", **offer.entry())
     return (
-        f"ok: offered a pre-approval of {args.action} on {', '.join(ids)} until {until}, up to {args.runs} "
-        "run(s) each, for my yes on the phone. Nothing is approved until I answer it there (or say yes in "
-        "chat: then record it with --quote as usual)"
+        f"ok: offered a pre-approval of {asked.action} on {', '.join(ids)} until {asked.until}, up to "
+        f"{asked.runs} run(s) each, for my yes on the phone. Nothing is approved until I answer it there or "
+        "say yes in chat, after this and in any words: then record it with --quote on the PRs my words say "
+        "yes to, without --action, --until and --runs (the offer has them)"
     )
 
 
@@ -2828,7 +2896,9 @@ def revoke_grants(ids: list[str], note: str) -> str:
         ended = []
         for item_id in dict.fromkeys(ids):
             item = get_item(ledger, item_id)
-            if approvals.live_grant(item, datetime.now(UTC)) is not None:
+            moment = datetime.now(UTC)
+            offered = approvals.offers_on([item_id], ledger["items"], moment)
+            if offered or approvals.live_grant(item, moment) is not None:
                 record(item, approvals.PRE_APPROVAL_REVOKED, note or "revoked")
                 ended.append(item_id)
     return (
@@ -5816,9 +5886,9 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
         [
             (("ids",), {"nargs": "+", "metavar": "id"}),
             (("--quote",), {}),
-            (("--action",), {"type": ahead_actions, "default": "merge"}),
+            (("--action",), {"type": ahead_actions}),
             (("--until",), {}),
-            (("--runs",), {"type": int, "default": approvals.DEFAULT_AHEAD_RUNS}),
+            (("--runs",), {"type": int}),
             (("--revoke",), {"action": "store_true"}),
             (("--offer",), {"action": "store_true"}),
             (("--note",), {"default": ""}),
