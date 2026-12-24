@@ -18,7 +18,7 @@
 #             add      --text appended as a rule of its own
 #             --text - and --old - read the text from stdin (one of them)
 #   sessions  a window's entry in sessions.yml: add one (dir= needed), set its fields (key= takes one out), or
-#             remove it. Fields: dir, harness, model, effort, fast_forward; connectors, plugins, relaxed,
+#             remove it. Fields: dir, harness, model, effort; connectors, plugins, relaxed,
 #             permissions and allow, which widen what a window may do, only by hand. Every other line
 #             and comment kept, and only when the file read back as bosun reads it is what it was with that one
 #             change. `bosun refresh <window>` applies it, `bosun start` starts a new window.

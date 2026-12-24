@@ -66,8 +66,8 @@ morning's restart made one. `fast_forward: false` in the window's `sessions.yml`
   checkout as it is, and the log and doctor say why.
 - **Doctor does not warn of it and prints no pull**, since that pull is the deployment the entry holds off; it says how
   far behind it is.
-- **`bosun config sessions` sets it on your yes**, like `dir` and `harness`: it changes no permission, and the
-  orchestrator is often where you ask for it.
+- **Only by hand**: `bosun config sessions` has no field for it, since the setting for every window is a terminal's
+  only too (`config_change.TERMINAL_ONLY`), and taking the key out would deploy at the next restart.
 
 Turning the setting off for every window was the other way; it brings the old `CLAUDE.md` back to all of them.
 

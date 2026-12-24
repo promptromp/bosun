@@ -40,8 +40,8 @@ FETCH_TIMEOUT = 15
 FETCH_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
 
 KEY = "fast_forward"  # the sessions.yml key
-# What it may say: YAML's true and false (and so yes, no, on and off), the same words quoted, as `bosun config
-# sessions` writes them, and the config key's own 0 and 1.
+# What it may say: YAML's true and false (and so yes, no, on and off), the same words quoted, and the
+# config key's own 0 and 1.
 SAYS = {"true": True, "1": True, "false": False, "0": False}
 
 

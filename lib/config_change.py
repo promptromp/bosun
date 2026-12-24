@@ -322,7 +322,7 @@ SESSIONS_FILE = "sessions.yml"
 # The keys of a window's entry `bosun config sessions` writes: one value each. `connectors`, `plugins`,
 # `relaxed`, `permissions` and `allow` (what a window may reach, load and run without asking) widen what it
 # may do, and only I change them, by hand (lib/window_permissions.py).
-SESSION_KEYS = ("dir", "harness", "model", "effort", "fast_forward")
+SESSION_KEYS = ("dir", "harness", "model", "effort")
 WIDENING_KEYS = ("connectors", "plugins", "relaxed", "permissions", "allow")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -358,7 +358,6 @@ def field_problem(key: str, value: str, harnesses: Sequence[str]) -> str | None:
         "harness": (lambda v: v in harnesses, f"harness must be one of {', '.join(harnesses)}"),
         "model": (lambda v: bool(sessions_file.MODEL_NAME.fullmatch(v)), "that cannot be a model's name"),
         "dir": (lambda v: bool(v.strip()), "dir must be a folder's path"),
-        "fast_forward": (lambda v: v in ("true", "false"), "fast_forward must be true or false"),
     }
     good, say = takes[key]
     return None if not value or good(value) else f"{say}, not {value!r}"
