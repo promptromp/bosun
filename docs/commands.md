@@ -238,7 +238,7 @@ that agent instead of the configured one): only a conversation bosun started for
 conversation's name and the orchestrator's policy text left out). A repo window's launch first makes the folder its
 worktrees go in, beside its repository (`<repository>.worktrees`;
 [Permissions](permissions.md#what-each-window-can-reach)), and before that brings a checkout on its default branch up
-to date with it, a fetch (at most 15 seconds) and a fast-forward
+to date with it, a fetch (at most 15 seconds) and a fast-forward, unless its entry says `fast_forward: false`
 ([Checkouts](configuration.md#checkouts-a-repo-window-starts-on-the-current-default-branch)). `--fingerprint` prints the fingerprint a launch would
 record now, and launches nothing; one the launch would refuse exits 4 with the reason last on stderr, which an update
 shows for a window it leaves running.
@@ -715,8 +715,8 @@ bosun config env set BOSUN_CHECKIN_MINUTES=45
   given with `--old`, which must be there exactly once; `remove` takes it out (the marker too); `add` appends a rule
   of its own. `--text -` or `--old -` reads the text from stdin. `--file tasks/<name>.md` changes a task file instead
   of `policy.md`, one that is there: a new task file would add or replace a task type, which stays yours.
-- **sessions:** add a window (`dir=` needed), set its `dir`, `harness`, `model` or `effort` (`key=` takes one out),
-  or remove it. Every other line and comment is kept, and it writes only when the file, read back as bosun reads it,
+- **sessions:** add a window (`dir=` needed), set its `dir`, `harness`, `model`, `effort` or `fast_forward`
+  (`key=` takes one out), or remove it. Every other line and comment is kept, and it writes only when the file, read back as bosun reads it,
   is what it was with that one change. `connectors`, `plugins`, `relaxed`, `permissions` and `allow` widen what a
   window may do, and stay yours to edit by hand: it refuses them. A window `bosun adopt
   --add` listed is changed with `bosun window set` and removed with `bosun adopt --forget`. `bosun refresh <window>`

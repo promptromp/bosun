@@ -209,6 +209,9 @@ class SessionsTest(unittest.TestCase):
         )
         self.assertNotIn("model", dropped.after)
         self.assertIn("dir: ~/src/api  # the API", dropped.after)
+        held = config_change.session_values(["fast_forward=false"], ["claude"])
+        kept = config_change.sessions_set(SESSIONS, "api", held)
+        self.assertEqual(kept.after, SESSIONS + '    fast_forward: "false"\n')
         removed = config_change.sessions_remove(added.after, "api")
         self.assertEqual(
             removed.after, "# my windows\nsessions:\n  - name: web\n    dir: ~/src/web\n    effort: high\n"
@@ -225,6 +228,7 @@ class SessionsTest(unittest.TestCase):
             (["unknown=1"], "is not a field.*allow only by hand"),
             (["effort=huge"], "effort must be one of"),
             (["harness=other"], "harness must be one of"),
+            (["fast_forward=never"], "fast_forward must be true or false"),
             (["model=a b"], "cannot be a model"),
             (["dir= "], "folder"),
             (["dir"], "<key>=<value>"),

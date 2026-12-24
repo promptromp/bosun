@@ -11,7 +11,7 @@ code, so that the orchestrator can make them on your yes and every other file st
 | Part | File | The change | Its writer |
 |---|---|---|---|
 | `policy` | `policy.md`, or `tasks/<name>.md` with `--file` | `replace`, `remove` a rule by its `<!-- <learn-id> (bosun learn) -->` marker (the paragraph under it, up to the first blank line, as `learn.append_rule` writes it; new text for it is one paragraph) or by `--old` text found exactly once; `add` one at the end; a task file only when it is there, since a new one would add or replace a task type | `config_change.policy_*` |
-| `sessions` | `sessions.yml` | `add`, `set` (`dir`, `harness`, `model`, `effort`; `key=` takes one out), `remove` a window's entry | `sessions_file.add`, `change`, `remove`: every other line kept, and the file read back must be what it was with that one change |
+| `sessions` | `sessions.yml` | `add`, `set` (`dir`, `harness`, `model`, `effort`, `fast_forward`; `key=` takes one out), `remove` a window's entry | `sessions_file.add`, `change`, `remove`: every other line kept, and the file read back must be what it was with that one change |
 | `env` | `bosun.env` | `set` a known key, never a secret | `init_plan.set_settings`: every other line kept, the value double-quoted and escaped, so the shell only reads it |
 
 Each change prints its unified diff, masked as the console masks config (`console_library.mask_config`), and for

@@ -1255,6 +1255,15 @@ check "doctor warns of a repo window's checkout behind its default branch, with 
   "exporter: $FF_REPO is 1 commit(s) behind origin/main (as of its last fetch, "
 out="$(BOSUN_FAST_FORWARD_CHECKOUTS=0 wt_launch "$FF_REPO" alpha)"
 check "BOSUN_FAST_FORWARD_CHECKOUTS=0: a launch leaves the checkout as it is" bash -c '[ ! -e "$1/CLAUDE.md" ]' _ "$FF_REPO"
+printf 'sessions:\n  - name: exporter\n    dir: %s\n    fast_forward: false\n' "$FF_REPO" >"$WORK/checkouts-kept.yml"
+for ff_window in exporter exporter-review; do
+  out="$(BOSUN_SESSIONS_FILE="$WORK/checkouts-kept.yml" wt_launch "$FF_REPO" "$ff_window")"
+  check "fast_forward: false: a launch of $ff_window there leaves the checkout as it is, saying so" bash -c '
+    grep -q "$2 is left as it is (fast_forward: false for exporter in sessions.yml)" <<<"$1" && [ ! -e "$2/CLAUDE.md" ]' _ "$out" "$FF_REPO"
+done
+out="$(BOSUN_SESSIONS_FILE="$WORK/checkouts-kept.yml" "$BOSUN" doctor 2>&1)"
+check "... and doctor says how far behind it is, with no pull to run" bash -c '
+  grep -q "exporter: $2 is 1 commit(s) behind origin/main .*; bosun leaves it there" <<<"$1" && ! grep -q "git -C $2 pull" <<<"$1"' _ "$out" "$FF_REPO"
 out="$(wt_launch "$FF_REPO" alpha)"
 check "a real launch fast-forwards the checkout to its default branch before the agent starts, saying so" bash -c '
   grep -q "fast-forwarded $2 to origin/main (1 commit(s))" <<<"$1" && [ -e "$2/CLAUDE.md" ] && [ "$(git -C "$2" rev-parse HEAD)" = "$(git -C "$3" rev-parse HEAD)" ]' _ "$out" "$FF_REPO" "$FF_OTHER"

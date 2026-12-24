@@ -376,7 +376,7 @@ in sessions.yml, a setting in bosun.env), make it with `bosun config`, never by 
 - `bosun config policy replace '<learn-id>' --text - <<'EOF'` rewords the rule under that learn: marker (or
   `--old '<exact text>'`, found exactly once); `policy remove` takes one out, `policy add --text` appends one;
   `--file tasks/<name>.md` for a task file. `bosun config sessions add|set|remove <window> key=value...`
-  (dir, harness, model, effort); `bosun config env set BOSUN_<NAME>=<value>`.
+  (dir, harness, model, effort, fast_forward); `bosun config env set BOSUN_<NAME>=<value>`.
 - Unless my message already gave the exact change (the new text, the window and its fields, the key and its
   value), run it first with `--dry-run`, show me the diff and ask. On my yes, run it without `--dry-run` and
   with `--quote '<my words>'`, as a Bash call of its own: my words from my last message, as I typed them, as

@@ -32,6 +32,7 @@ with no such ref, or no git checkout, has nothing said of it.
 - The folder bosun itself runs from (`BOSUN_ROOT`, or a checkout that contains it): `bosun update` moves bosun's
   own code, and a launch must not change the code of the bosun running it.
 - The orchestrator's folder.
+- A checkout whose window says `fast_forward: false` in `sessions.yml` (below): not even fetched.
 
 A fetch runs with `GIT_TERMINAL_PROMPT=0` and ssh in batch mode (unless the repository names its own
 `core.sshCommand`, which is kept), for at most 15 seconds, well inside `BOSUN_START_TIMEOUT`, which refresh and start
@@ -51,6 +52,24 @@ to it.
 
 You chose 1 (decision `z8mfy3`, 2026-12-20). `BOSUN_FAST_FORWARD_CHECKOUTS=0` gives 3; the doctor line is built in
 every case. An update adds the key with a note (`CONFIG_ADDED` in `lib/migrations.py`).
+
+## One checkout kept where it is
+
+A window's checkout can also be what a scheduled job runs from. There a fast-forward is a deployment, and every
+morning's restart made one. `fast_forward: false` in the window's `sessions.yml` entry keeps bosun off it (2026-12-24):
+
+- **The entry wins over `BOSUN_FAST_FORWARD_CHECKOUTS`**, both ways, as `connectors` and `plugins` do over theirs.
+- **A `false` belongs to the checkout, not only to the window's name**: a window opened there with `bosun send --new`
+  has no entry of its own, and would otherwise move it. Two folders are the same checkout when git gives them the
+  same top; a linked worktree is another one.
+- **Never moved on a doubt**: a value that is neither yes nor no, or a `sessions.yml` that does not read, leaves the
+  checkout as it is, and the log and doctor say why.
+- **Doctor does not warn of it and prints no pull**, since that pull is the deployment the entry holds off; it says how
+  far behind it is.
+- **`bosun config sessions` sets it on your yes**, like `dir` and `harness`: it changes no permission, and the
+  orchestrator is often where you ask for it.
+
+Turning the setting off for every window was the other way; it brings the old `CLAUDE.md` back to all of them.
 
 ## Open
 

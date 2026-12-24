@@ -16,7 +16,7 @@ Your configuration lives in `~/.config/bosun/` (`BOSUN_CONFIG_DIR` moves it):
 | File | What it holds |
 |---|---|
 | `bosun.env` | Settings: the schedule, the agents and their flags, models, connectors, and which parts of bosun are on. Every key and its default is in [`examples/generic/bosun.env`](../examples/generic/bosun.env) (on an install, `~/.local/share/bosun/examples/generic/bosun.env`). |
-| `sessions.yml` | One entry per repo window: `name` and `dir`, and optionally `harness` (`claude`, `codex` or `agy`), `model`, `effort`, `connectors` and `plugins` for that window, and on Claude Code `autocompact`. `bosun window set` changes a window's `model` and `effort` ([commands](commands.md#changing-a-windows-model)). The orchestrator is set up in `bosun.env`, not here. |
+| `sessions.yml` | One entry per repo window: `name` and `dir`, and optionally `harness` (`claude`, `codex` or `agy`), `model`, `effort`, `connectors`, `plugins` and `fast_forward` ([Checkouts](#checkouts-a-repo-window-starts-on-the-current-default-branch)) for that window, and on Claude Code `autocompact`. `bosun window set` changes a window's `model` and `effort` ([commands](commands.md#changing-a-windows-model)). The orchestrator is set up in `bosun.env`, not here. |
 | `setup.sh` | What the morning run does before the windows start: `setup_steps()`, calling `ensure_claude_login` ([Claude Code login](#claude-code-login)), `ensure_aws_sso <profile>` ([AWS SSO](#aws-sso)), `run_step "<description>" <command>...` for anything else, or `run_sign_in` (the same) for a command that may wait for you in the browser. A sign-in waiting for you does not hold the windows back: they start meanwhile, and the steps after it run with them up, so put what the windows need first. |
 
 bosun reads `bosun.env` each time a command runs, so an edit applies at once, also inside running windows. A
@@ -325,6 +325,25 @@ more than 15 seconds: one that fails is a line too, and the window starts as it 
 `BOSUN_FAST_FORWARD_CHECKOUTS=0` in `bosun.env` leaves checkouts alone. Either way, `bosun doctor` lists each repo window's checkout on its default
 branch, and warns of one behind it (as of its last fetch, since doctor fetches nothing), with the pull that brings
 it up to date. Design: [design/window-checkouts.md](design/window-checkouts.md).
+
+**A checkout something else runs from.** When a scheduled job or a service runs from a window's checkout, a
+fast-forward at a restart puts the new `main` live, whether or not you meant to. Keep that one where it is in its
+`sessions.yml` entry:
+
+```yaml
+sessions:
+  - name: exporter
+    dir: ~/Development/exporter
+    fast_forward: false
+```
+
+bosun then neither fetches nor moves it; you do, when you want the new code live. The launch log says so, and `bosun
+doctor` lists how far behind it is without a warning. It holds for the checkout, so also for another window started in
+the same one (`bosun send --new`). The key wins over `BOSUN_FAST_FORWARD_CHECKOUTS` for its window, so `true` brings one
+window's checkout up where the setting is `0`. A value that is neither, or a `sessions.yml` that does not read, leaves
+the checkout as it is, with a line in the log. It is read at each start, so it needs no restart to take effect. `bosun
+config sessions set exporter fast_forward=false` writes it. The window reads the older `CLAUDE.md` in that checkout;
+its worktrees still start from the branch you make them from.
 
 ## Running repo sessions on Codex
 
