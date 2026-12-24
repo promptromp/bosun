@@ -98,12 +98,16 @@
 #                                                re-queue only after the last merge run failed or
 #                                                left the merge queue and a new green report.
 #                                                Recorded only in the orchestrator's session, from
-#                                                my words answering a reply that named every one
+#                                                my words naming every one or answering a reply
+#                                                that did; or, when each has an open --offer, any
+#                                                words I typed after it: leave --action, --until
+#                                                and --runs out then, each takes its offer's. A
+#                                                refusal prints the question to ask me
 #   pre-approve <id>... --offer [--action ...] [--until ...] [--runs N]
 #                                                offer it for my yes on the phone (at most 8 PRs):
 #                                                a card lists the PRs and when it ends; Approve
 #                                                there (Face ID) records it
-#   pre-approve <id>... --revoke [--note N]      end it
+#   pre-approve <id>... --revoke [--note N]      end it, or an open offer
 #   pre-approvals                                the pre-approvals that hold now
 #   resolve <id> done|rejected|withdrawn [--note N]
 #                                                close the pending proposal (learn: items close

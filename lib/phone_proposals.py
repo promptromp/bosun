@@ -67,7 +67,6 @@ GRANT_EFFECT = (
     "Approve gives this pre-approval: bosun makes each call once its PR is ready, with no new yes, until it "
     "ends; Reject declines it."
 )
-GRANT_VERBS = {"merge": "merge", "ready": "mark ready"}
 
 
 # ---- the proposals the report sends -----------------------------------------------------------
@@ -232,7 +231,7 @@ def _answerable(item: Mapping[str, Any]) -> bool:
 def offer_card(offer: approvals.Offer) -> Card:
     """The card of a pre-approval offered on the phone, written by bosun from the offer's fields alone: every
     PR it covers, the calls, until when and the runs (approvals.MAX_OFFER_ITEMS keeps the list whole)."""
-    verbs = " and ".join(GRANT_VERBS.get(a, a) for a in offer.action.split(","))
+    verbs = " and ".join(approvals.AHEAD_VERBS.get(a, a) for a in offer.action.split(","))
     count = f"{len(offer.items)} PR{'s' if len(offer.items) > 1 else ''}"
     prs = "\n".join(f"- {item_id.removeprefix('mypr:')}" for item_id in offer.items)
     body = (

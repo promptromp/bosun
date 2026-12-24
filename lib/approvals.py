@@ -1217,6 +1217,7 @@ MERGE_ACTION = "run: gh pr merge "
 # The calls a grant may cover, by name: their first words. Each is held to the phone's scope too
 # (phone_gh_problem): a plain command on the item's own PR, with only PHONE_MERGE_FLAGS.
 AHEAD_ACTIONS: dict[str, list[str]] = {"merge": GH_MERGE, "ready": GH_READY}
+AHEAD_VERBS = {"merge": "merge", "ready": "mark ready"}  # as I read them
 PRE_APPROVAL_OFFERED = "pre-approval-offered"  # a grant offered for my yes on the phone (phone_proposals)
 PRE_APPROVAL_DECLINED = "pre-approval-declined"  # my Reject of that offer
 MAX_OFFER_ITEMS = 8  # an offer's card lists every PR it covers, whole
@@ -1224,6 +1225,7 @@ MAX_OFFER_LIST = 440  # the PRs' names together, so the card's body (600 charact
 MAX_AHEAD = timedelta(days=7)
 DEFAULT_AHEAD = timedelta(hours=24)
 DEFAULT_AHEAD_RUNS = 3
+DEFAULT_AHEAD_ACTION = "merge"
 MAX_AHEAD_RUNS = 10
 
 
@@ -1832,6 +1834,9 @@ def standing_retry(items: dict[str, Item], call: Call, standing: Standing, momen
 # proposal ask whose card bosun writes from those fields (the PRs, the calls, until when, the runs), never
 # from the orchestrator's text; Approve behind Face ID records the grant (`via: phone`) on each, Reject a
 # `pre-approval-declined`. It is open while every PR is open and still has it as its latest grant entry.
+# My yes to it may also come in chat (`ledger pre-approve <id>... --quote`): the offer already names the PRs,
+# the calls, until when and the runs, so my words are checked as for `ledger approve` (typed after the offer),
+# not for the PRs' names (offers_on, offer_words_since).
 
 
 @dataclass(frozen=True)
@@ -1905,3 +1910,63 @@ def open_offers(items: dict[str, Item], moment: datetime) -> list[tuple[Item, Of
         if offer and anchored and not offer_problem(offer, items, moment):
             found.append((item, offer))
     return found
+
+
+def offers_on(ids: Iterable[str], items: dict[str, Item], moment: datetime) -> dict[str, Offer]:
+    """The open offer of each of <ids>, or none at all unless every one has one: my yes in chat to some offers
+    says nothing of a PR that was never offered."""
+    found: dict[str, Offer] = {}
+    for item_id in ids:
+        offer = latest_offer(items[item_id])
+        if offer is None or offer_problem(offer, items, moment):
+            return {}
+        found[item_id] = offer
+    return found
+
+
+def offer_words_since(
+    offers: Mapping[str, Offer], quote: str, prompts: PromptSource, speaker: Speaker, moment: datetime
+) -> str | None:
+    """From when my words count as an answer to every one of <offers> (the last of them), when <quote> is my
+    words typed since then (quote_verified, the check `ledger approve` makes); else None. Which of the
+    offered PRs they say yes to is the orchestrator's reading, by policy.md."""
+    since = max((offer.at for offer in offers.values()), default="")
+    words = {"at": moment.isoformat(timespec="seconds"), "quote": quote}
+    return since if since and quote_verified(words, since, prompts, speaker) else None
+
+
+@dataclass(frozen=True)
+class AheadTerms:
+    """What a pre-approval gives on a PR: the calls (comma-separated, AHEAD_ACTIONS), until when, the runs."""
+
+    action: str
+    until: str
+    runs: int
+
+
+def by_terms(terms: Mapping[str, AheadTerms]) -> list[tuple[AheadTerms, list[str]]]:
+    """The PRs of <terms> under each distinct terms, in the order given."""
+    groups: dict[AheadTerms, list[str]] = {}
+    for item_id, given in terms.items():
+        groups.setdefault(given, []).append(item_id)
+    return list(groups.items())
+
+
+def ahead_question(terms: Mapping[str, AheadTerms]) -> str:
+    """The one question that asks me for a pre-approval on <terms>. It names each PR by its `mypr:` id, so
+    that a bare yes to the reply that holds it counts (grant_anchor)."""
+    parts = []
+    for given, ids in by_terms(terms):
+        verbs = " and ".join(AHEAD_VERBS[action] for action in given.action.split(","))
+        until = datetime.fromisoformat(given.until).astimezone().strftime("%a %d %b %H:%M")
+        parts.append(f"{verbs} {', '.join(ids)} until {until}, up to {given.runs} run(s) per PR and call")
+    return f"May bosun {'; and '.join(parts)}, each once its PR is ready, without asking you again?"
+
+
+def ahead_commands(terms: Mapping[str, AheadTerms]) -> str:
+    """What records my yes to ahead_question, a command per distinct terms."""
+    return "; then ".join(
+        f"bosun ledger pre-approve {' '.join(shlex.quote(i) for i in ids)} --quote '<my words>' "
+        f"--action {given.action} --until {given.until} --runs {given.runs}"
+        for given, ids in by_terms(terms)
+    )

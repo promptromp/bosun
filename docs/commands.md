@@ -575,7 +575,8 @@ starts), `prune`, `render`, `diff`.
   and a call waits for your yes again, the condition named), `approvals`, `resolve`, `resolve-carried-out`
   (one-time: settle proposals whose approved call ran before the PostToolUse hook, by the transcript).
 - **Approving ahead of time** ([Approving ahead of time](permissions.md#approving-ahead-of-time)): `pre-approve
-  <id>... --quote '<your words>'` (merges or ready of your own pull requests, before they can be made),
+  <id>... --quote '<your words>'` (merges or ready of your own pull requests, before they can be made; when each has an
+  open offer, any words typed after it will do, on the offer's own terms),
   `pre-approve ... --offer` (offered for your yes on the phone), `pre-approve ... --revoke`, `pre-approvals`.
 - **Outreach** ([Waiting on someone](orchestrator.md#waiting-on-someone-outreach)): `reach-out` (alias `ask`),
   `sent`, `replied`, `outreach`.

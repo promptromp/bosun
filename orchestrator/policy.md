@@ -531,7 +531,12 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   the phone ("send it to my phone"), offer it there instead: `bosun ledger pre-approve '<mypr id>' ...
   --offer [--action ...] [--until ...] [--runs N]` (no `--quote`; at most 8 PRs); bosun shows me a card
   that lists the PRs and when it ends, and records the grant when I Approve behind Face ID (with events
-  on, a `phone-answer` event says so). It approves no call by itself: when a covered PR is ready (its window
+  on, a `phone-answer` event says so). I may answer an open offer in chat instead, in any words typed after it
+  ("Re 62 and 69 - approved"), with no PR named: record it at once with `--quote` on the PRs my words say yes
+  to and only those, without `--action`, `--until` and `--runs` (each PR takes its own offer's); a no
+  to one ends its offer (`--revoke`), a PR my words leave out stays offered on its
+  own card, but not on one card with a PR you record (that card closes). When bosun refuses a quote, it prints the one question
+  to ask me: ask it in that same reply, as printed, never later. It approves no call by itself: when a covered PR is ready (its window
   reported CI green with nothing open, after the last hand-over, and for a merge `gh pr view` shows GitHub
   can merge it; for a repository without CI, where the window reports `ci: none`, see below), propose the
   exact call on it as above (`--run 'gh pr merge <url> --squash'`, with `--auto` where allowed, or
