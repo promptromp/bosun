@@ -593,6 +593,7 @@ class ChatYesToOfferTest(PreApprovalTestCase):
             with self.subTest(other=other):
                 why = self.refusal(PR, OTHER_PR, "--quote", SAID, *other)
                 self.assertIn("without --action, --until and --runs", why)
+                self.assertIn("Only if they did not, ask me", why)
         same = ("--action", "ready,merge", "--until", until, "--runs", "2")
         run("pre-approve", PR, OTHER_PR, "--quote", SAID, *same)
         for grant in self.grants().values():
@@ -618,11 +619,26 @@ class ChatYesToOfferTest(PreApprovalTestCase):
             self.refusal(PR, "--quote", SAID)
         with mock.patch.multiple(ledger.STORE, caller_window="exporter", orchestrator="orchestrator"):
             self.assertIn("another window", self.refusal(PR, "--quote", SAID))
-        home = str(Path(self.tmp.name) / "repos")
-        with mock.patch.object(ledger.STORE, "orchestrator_dir", home):
-            self.assertIn("another window", self.refusal(PR, "--quote", SAID))
-            with mock.patch.object(claude_state, "project_dir", return_value=self.transcript.parent):
-                run("pre-approve", PR, "--quote", SAID)
+        self.assertIsNone(self.grants()[PR])
+
+    def test_the_words_must_stand_in_a_session_of_the_orchestrators_folder(self) -> None:
+        self.offer(PR)
+        self.said(SAID, timedelta(minutes=5))
+        repos = Path(self.tmp.name) / "repos"
+        with (
+            mock.patch.object(claude_state, "PROJECTS_DIR", Path(self.tmp.name) / "projects"),
+            mock.patch.object(ledger.STORE, "orchestrator_dir", str(repos)),
+        ):
+            for workdir, counts in ((repos / "exporter", False), (repos, True)):
+                there = claude_state.transcript_path(str(workdir), "s1")
+                there.parent.mkdir(parents=True)
+                there.write_text(self.transcript.read_text())
+                self.approving_in(agent_state.CallingSession("claude", 4242, there, True))
+                with self.subTest(workdir=workdir):
+                    if counts:
+                        run("pre-approve", PR, "--quote", SAID)
+                    else:
+                        self.assertIn("another window", self.refusal(PR, "--quote", SAID))
         self.assertIsNotNone(self.grants()[PR])
 
     def test_a_refusal_asks_one_question_that_a_bare_yes_answers(self) -> None:

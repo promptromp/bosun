@@ -2810,16 +2810,17 @@ def grant_refusal(quote: str, terms: Mapping[str, approvals.AheadTerms], *, othe
     retry = (
         " Every one of these PRs has an open offer made before those words, with other terms than this "
         "call's: if my words said yes to these PRs, run it again without --action, --until and --runs, which "
-        "takes each offer's own. Otherwise ask."
+        "takes each offer's own, and ask me nothing."
         if other_terms
         else ""
     )
+    ask = "Only if they did not, ask" if other_terms else "Ask"
     return (
         f"the quote {quote!r} does not count as my pre-approval of {', '.join(terms)} in this session, so "
         "nothing was recorded: it must be my words typed after an open offer of the same terms on every one "
         "of these PRs, or be in my last prompt and name every one of them (its number will do) or answer a "
         f"reply that named them ({approval_words.QUOTE_RULE}).{retry}\n"
-        "Ask me this one question in this same reply, as written; do not leave it for later:\n"
+        f"{ask} me this one question in this same reply, as written; do not leave it for later:\n"
         f"  {approvals.ahead_question(terms)}\n"
         f"Once I say yes: {approvals.ahead_commands(terms)}"
     )
