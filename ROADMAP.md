@@ -301,7 +301,7 @@ cause (`read_sessions` in `lib/common.sh`), the watchdog alerts once per error t
 says when it stopped (`lib/log_errors.py`), and `bosun context` lists it under **Morning setup** until it reads.
 And such a Ruby no longer keeps the windows from starting: `/usr/bin/ruby` reads the file when the first one on the
 PATH does not run, in the shell and in Python (`lib/sessions_file.py`), with a line in the day's log and a warning
-from `bosun doctor`. (The launchd job files are still filled in with the first one alone.)
+from `bosun doctor`.
 
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
@@ -309,6 +309,11 @@ day while the morning's AWS SSO login still waited on a browser approval, though
 `bosun context` lists under **Morning setup** each step failed today and not succeeded since, and the morning run's
 own problems, with the fix and whether it needs the Mac (`lib/morning_setup.py`), and the chores count a line
 there as pending.
+
+**Done (2026-12-25): the launchd jobs are written without Ruby.** Their templates were filled in with the first `ruby`
+on the PATH, so with one that did not start (macOS killed a freshly upgraded one for 16 hours), an update or a changed
+schedule could write no job (task:2026-12-25/w8btxr). Python fills them in now (`lib/fill_template.py`), which bosun
+needs for everything else too; the jobs come out the same, byte for byte, so an update reloads none for it.
 
 **Done (2026-12-16): a merged PR names the task it settles.** A task stayed `delegated` for 12 hours after its
 PR merged, until a `ledger-stuck` alert, though the policy says to settle it in the same turn. Now `bosun ledger

@@ -59,7 +59,7 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   (`window_specs`: orchestrator, sessions.yml entries, checkin; every reader of sessions.yml goes through
   `read_sessions`, or `sessions_file.read_yaml` in Python, which try `/usr/bin/ruby` when the first does not run), tmux, the one
   launch path (`build_launch_command`, used by `start`, `refresh` and `send`), and the launchd
-  labels and plist rendering (from `templates/launchd.plist`, `launchd-watchdog.plist`,
+  labels and plist rendering (`fill_template`, over `lib/fill_template.py`, from `templates/launchd.plist`, `launchd-watchdog.plist`,
   `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist`, `launchd-tmux.plist` and `launchd-app.plist`
   (`ProcessType` `Interactive` on the app's and on the three that start bosun, the morning, `.now` and `.login` jobs,
   so the tmux server and its windows are never throttled as a daemon's; a repo window's own priority is
