@@ -1296,6 +1296,11 @@ shown only to whoever looked, so handed-over work could sit in a window with no 
 check now sends one alert and queues one event per exit, 10 minutes after it, if the window still has no agent and
 holds an open ledger item. It starts nothing ([Watchdog](docs/watchdog.md#the-checks)).
 
+**Done (2026-12-25): an `agy` window is not taken for one of the same name under another bosun.** bosun found a running
+`agy` by its window's name alone, so an `agy` of that name under another state folder (a second smoke suite's, side by
+side) counted as this window's, and its restart was refused (task:2026-12-25/0vmam7). The launch now writes down the
+window's log file, and only a process with that path is the window ([Antigravity](docs/design/antigravity.md)).
+
 **Done (2026-12-22): a permission dialog left open for 15 minutes alerts once, also in an agent started outside
 bosun.** Such an agent has no record and no hook, so a dialog in its window stopped unattended work for hours with no
 alert. The watchdog's `waiting` check now reads the dialog from the window's screen (`Screen.permission`, one reader

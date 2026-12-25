@@ -137,8 +137,11 @@ sandbox.
   - The marker: `--log-file <bosun's log folder>/agy-<window>.log` among the flags before the first prompt,
     which `ps` shows and which keeps `agy` from adding a log of its own under `~/.gemini` at every start; bosun
     finds its own `agy` processes by it, and by nothing in a process's environment, which macOS 27.2 keeps from
-    `ps` even for a user's own processes. The log file's name alone identifies a window, so a person's own `agy`
-    run given bosun's log-file name would read as that window. `BOSUN_WINDOW=<window>` is in `agy`'s environment too, which reaches
+    `ps` even for a user's own processes. The launch writes the log file's path into the window's status file too,
+    and only an `agy` with that very path is the window: a window of the same name under another bosun's state
+    folder is not (2026-12-25: a test suite took another suite's for its own, and refused to restart it). A window
+    launched before the path was written goes by the log file's name alone until its next start.
+    `BOSUN_WINDOW=<window>` is in `agy`'s environment too, which reaches
     every hook (`agy` passes its environment through): that is for the hooks, never read from the process. The
     launch writes the window's tmux pane and server socket into the window's status file.
   - An `agy` without the marker in a window's pane (one typed in its shell after `agy` exited, as on 2026-12-21:

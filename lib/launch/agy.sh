@@ -166,10 +166,11 @@ build_agent_args() { # <window> <session name> <model> <effort>
   set_agy_permissions "$1"
   settings="$(jq -cn --arg dir "$PWD" '{agentMode: "auto", trustedWorkspaces: [$dir]}')" ||
     launch_refused "$1" "could not make agy's settings"
+  agy_log="$BOSUN_LOG_DIR/agy-$2.log"
   # shellcheck disable=SC2206  # the flags are words, on purpose
   agent_args=($BOSUN_AGY_FLAGS ${skip_flag[@]+"${skip_flag[@]}"}
     --settings "$settings"
-    --log-file "$BOSUN_LOG_DIR/agy-$2.log")
+    --log-file "$agy_log")
   if python3 "$BOSUN_ROOT/lib/agy_state.py" api-key; then
     log "$1: agy runs on a Gemini API key, which has no Remote Control: started without --remote-control"
   else
@@ -201,8 +202,8 @@ first_prompt() { # <window> <prompt given, or empty>
 # relaunch is never taken for the run before it. It also records the window's tmux pane and the server's
 # socket (the path in $TMUX before its first comma), which is where the adapter looks at the window's screen;
 # none outside tmux. It records the window's folder too, which names its conversation when agy's SessionStart
-# hook gives none. A launch that resumes a conversation (the id its caller passes) records it too, with the
-# window idle: agy fires no hook until the window's first prompt, and a resume with none must still be a
+# hook gives none, and its log file, which tells its process from that of another bosun's window of the same
+# name. A launch that resumes a conversation (the id its caller passes) records it too, with the window idle: agy fires no hook until the window's first prompt, and a resume with none must still be a
 # session bosun sees; a new conversation is none until its first hook names it. The status is written only
 # here, never while the arguments are built, which `--fingerprint` and the window list do for a window that
 # keeps running.
@@ -225,7 +226,7 @@ note_agy_launch() { # [<conversation id it resumes>]
   tmux_socket="${TMUX:-}"
   tmux_socket="${tmux_socket%%,*}"
   env BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/agy_state.py" launched "$agy_conversation" "$version" \
-    "${TMUX_PANE:-}" "$tmux_socket" "$PWD" "${1:-}" ||
+    "${TMUX_PANE:-}" "$tmux_socket" "$PWD" "${1:-}" "$agy_log" ||
     launch_refused "$agy_window" "could not record its launch (lib/agy_state.py launched)"
 }
 
