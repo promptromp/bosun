@@ -4,10 +4,12 @@ in lib/common.sh), under macOS's own bash where there is one."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,12 +74,21 @@ class SessionsReadTest(unittest.TestCase):
         self.assertEqual(self.problem(), f"{ruby}, which reads it, {why}")
 
     def test_no_ruby_at_all(self) -> None:
-        found = self.shell("eval", "PATH=/bin; hash -r; sessions_problem")
+        tools = self.work / "tools"  # a PATH with what the shell needs and no ruby (Linux has one in /bin)
+        tools.mkdir()
+        for name in ("grep", "tail", "sed"):
+            (tools / name).symlink_to(str(shutil.which(name)))
+        found = self.shell("eval", f"PATH='{tools}'; hash -r; sessions_problem")
         self.assertEqual(found.stdout, "ruby, which reads it, is not on the PATH (exit 127)\n")
 
     def test_a_yaml_error_with_its_line(self) -> None:
         self.file.write_text("sessions:\n  - name: 'exporter\n    dir: /work\n")
         self.assertRegex(self.problem(), r"^YAML error at line \d+, column \d+: .*quoted scalar")
+
+    def test_the_cause_is_said_with_rubys_warnings_off(self) -> None:
+        self.file.write_text("sessions: [\n")
+        with mock.patch.dict(os.environ, {"RUBYOPT": "-W0"}):
+            self.assertIn("YAML error at line", self.problem())
 
     def test_an_entry_without_its_folder(self) -> None:
         self.file.write_text("sessions:\n  - name: exporter\n")

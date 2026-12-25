@@ -625,7 +625,7 @@ meanwhile. The line names the cause, and so does the error of every command that
 | `YAML error at line 7, column 3: ...` | Correct the file there (the mistake can be a few lines further down) |
 | `it does not read as a list of windows: key not found: "dir"` | An entry lacks its `name` or `dir` |
 | `ruby, which reads it, is not on the PATH` | Install Ruby again (`brew install ruby`) |
-| `.../ruby, which reads it, was killed by signal 9 (KILL, exit 137)`, or `failed (exit ...)` | The file is fine: Ruby does not start. Run `ruby --version`; after an upgrade of Ruby, `brew reinstall ruby` or a restart of the Mac |
+| `.../ruby, which reads it, was killed by signal 9 (KILL, exit 137)`, or `failed (exit ...)` | The file is fine: Ruby does not start. Run `ruby --version` to see it. The one time this happened, right after an upgrade of Ruby, a restart of the Mac ended it; `brew reinstall ruby` may too |
 
 `bosun doctor` checks it again.
 

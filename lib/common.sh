@@ -1230,7 +1230,7 @@ reap_session_helpers() {
 SESSIONS_REFUSED=3
 SESSIONS_RUBY='
   def cannot(why)
-    warn why
+    STDERR.puts why # not warn, which RUBYOPT=-W0 silences
     exit '"$SESSIONS_REFUSED"'
   end
   begin
