@@ -321,15 +321,18 @@ def env_set(
 SESSIONS_FILE = "sessions.yml"
 # The keys of a window's entry `bosun config sessions` writes: one value each. `connectors`, `plugins`,
 # `relaxed`, `permissions` and `allow` (what a window may reach, load and run without asking) widen what it
-# may do, and only I change them, by hand (lib/window_permissions.py).
-SESSION_KEYS = ("dir", "harness", "model", "effort")
+# may do, and only I change them, by hand (lib/window_permissions.py). `fast_forward` (whether a restart may
+# move the window's checkout, lib/window_checkout.py) lets a window do nothing more, so it is not one of them.
+SESSION_KEYS = ("dir", "harness", "model", "effort", "fast_forward")
+YES_NO_KEYS = ("fast_forward",)  # written as YAML's true or false, not as text
 WIDENING_KEYS = ("connectors", "plugins", "relaxed", "permissions", "allow")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+YES_NO = {"true": True, "false": False}
 
 
-def session_values(pairs: Sequence[str], harnesses: Sequence[str]) -> dict[str, str | None]:
+def session_values(pairs: Sequence[str], harnesses: Sequence[str]) -> dict[str, sessions_file.Value]:
     """key=value arguments for an entry (`key=` takes the key out), checked."""
-    values: dict[str, str | None] = {}
+    values: dict[str, sessions_file.Value] = {}
     for pair in pairs:
         key, sep, value = pair.partition("=")
         if not sep:
@@ -344,10 +347,10 @@ def session_values(pairs: Sequence[str], harnesses: Sequence[str]) -> dict[str, 
                 f"{key!r} is not a field bosun config sets (it sets {', '.join(SESSION_KEYS)}; "
                 f"{', '.join(WIDENING_KEYS)} only by hand)"
             )
-        values[key] = value or None
         problem = field_problem(key, value, harnesses)
         if problem:
             raise ConfigRefused(problem)
+        values[key] = YES_NO.get(value) if key in YES_NO_KEYS else value or None
     return values
 
 
@@ -358,6 +361,7 @@ def field_problem(key: str, value: str, harnesses: Sequence[str]) -> str | None:
         "harness": (lambda v: v in harnesses, f"harness must be one of {', '.join(harnesses)}"),
         "model": (lambda v: bool(sessions_file.MODEL_NAME.fullmatch(v)), "that cannot be a model's name"),
         "dir": (lambda v: bool(v.strip()), "dir must be a folder's path"),
+        "fast_forward": (lambda v: v in YES_NO, "fast_forward must be true or false"),
     }
     good, say = takes[key]
     return None if not value or good(value) else f"{say}, not {value!r}"
@@ -371,7 +375,7 @@ def window_name(name: str, orchestrator: str) -> str:
     return name
 
 
-def sessions_add(text: str, name: str, values: Mapping[str, str | None]) -> Edit:
+def sessions_add(text: str, name: str, values: Mapping[str, sessions_file.Value]) -> Edit:
     if not values.get("dir"):
         raise ConfigRefused("a new window needs its folder: dir=<path>")
     entry = {"name": name, **{key: value for key, value in values.items() if value is not None}}
@@ -382,7 +386,7 @@ def sessions_add(text: str, name: str, values: Mapping[str, str | None]) -> Edit
     return Edit(SESSIONS_FILE, text, after, f"sessions.yml: window {name} added")
 
 
-def sessions_set(text: str, name: str, values: Mapping[str, str | None]) -> Edit:
+def sessions_set(text: str, name: str, values: Mapping[str, sessions_file.Value]) -> Edit:
     if not values:
         raise ConfigRefused("say at least one field: <key>=<value> (key= takes it out)")
     if "dir" in values and values["dir"] is None:

@@ -20,7 +20,7 @@
 # set; only you set them. See docs/permissions.md, "One window with fewer checks".
 # Optional per window: `fast_forward: false`, for a checkout that something else runs from (a scheduled job): bosun
 # leaves it where it is when the window starts, instead of bringing it up to its default branch; default:
-# BOSUN_FAST_FORWARD_CHECKOUTS in bosun.env. See docs/configuration.md, "Checkouts".
+# BOSUN_FAST_FORWARD_CHECKOUTS in bosun.env. `bosun config sessions set <window> fast_forward=false` writes it. See docs/configuration.md, "Checkouts".
 sessions:
   - name: my-service
     dir: ~/Development/my-service

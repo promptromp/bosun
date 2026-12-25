@@ -9350,6 +9350,11 @@ check "... recorded in config-history.jsonl" jq -e -s 'length == 1 and (.[0].dif
 cf sessions add acme-web "dir=$REPO_B" effort=high >/dev/null
 check "a window added to sessions.yml, every other line kept" bash -c 'grep -q "^# my windows$" "$1" && grep -q "name: acme-web" "$1" && grep -q "effort: high" "$1"' _ "$CF_CFG/sessions.yml"
 check "... bosun reads it" contains "$(BOSUN_SESSIONS_FILE="$CF_CFG/sessions.yml" bash -c 'source "$1/lib/common.sh"; load_config; window_specs' _ "$ROOT" | cut -f1 | tr '\n' ' ')" "acme-api acme-web"
+out="$(cf sessions set acme-web fast_forward=false --dry-run)"
+check "a dry run of fast_forward=false shows the line and writes nothing" bash -c 'grep -qx "+    fast_forward: false" <<<"$1" && ! grep -q fast_forward "$2"' _ "$out" "$CF_CFG/sessions.yml"
+cf sessions set acme-web fast_forward=false >/dev/null
+check "... then it is written as YAML's false" grep -qx "    fast_forward: false" "$CF_CFG/sessions.yml"
+check "... and nothing but true or false is taken" fails_with "fast_forward must be true or false" cf sessions set acme-web fast_forward=no
 cf env set BOSUN_CHECKIN_MINUTES=45 >/dev/null
 check "a setting written to bosun.env, which loads" test "$(BOSUN_CONFIG_DIR="$CF_CFG" bash -c 'source "$1/lib/common.sh"; load_config; echo "$BOSUN_CHECKIN_MINUTES"' _ "$ROOT")" = 45
 check "a key bosun does not know is refused" fails_with "is not a setting bosun knows" cf env set BOSUN_ACME_THING=1

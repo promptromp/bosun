@@ -708,6 +708,7 @@ EOF
 bosun config policy remove --old 'Always say which PR.' --file tasks/_common.md
 bosun config sessions add acme-web dir=~/src/acme-web effort=high
 bosun config sessions set acme-web model=sonnet effort=          # effort= takes the key out
+bosun config sessions set acme-web fast_forward=false            # a restart leaves its checkout where it is
 bosun config env set BOSUN_CHECKIN_MINUTES=45
 ```
 
@@ -716,8 +717,9 @@ bosun config env set BOSUN_CHECKIN_MINUTES=45
   given with `--old`, which must be there exactly once; `remove` takes it out (the marker too); `add` appends a rule
   of its own. `--text -` or `--old -` reads the text from stdin. `--file tasks/<name>.md` changes a task file instead
   of `policy.md`, one that is there: a new task file would add or replace a task type, which stays yours.
-- **sessions:** add a window (`dir=` needed), set its `dir`, `harness`, `model` or `effort` (`key=` takes one out),
-  or remove it. Every other line and comment is kept, and it writes only when the file, read back as bosun reads it,
+- **sessions:** add a window (`dir=` needed), set its `dir`, `harness`, `model`, `effort` or `fast_forward` (`true` or
+  `false`: whether a start may bring [its checkout](configuration.md#checkouts-a-repo-window-starts-on-the-current-default-branch)
+  up to date; `key=` takes one out), or remove it. Every other line and comment is kept, and it writes only when the file, read back as bosun reads it,
   is what it was with that one change. `connectors`, `plugins`, `relaxed`, `permissions` and `allow` widen what a
   window may do, and stay yours to edit by hand: it refuses them. A window `bosun adopt
   --add` listed is changed with `bosun window set` and removed with `bosun adopt --forget`. `bosun refresh <window>`

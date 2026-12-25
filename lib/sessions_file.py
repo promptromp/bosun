@@ -45,6 +45,7 @@ MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*")  # a window's `mode
 
 Document = dict[str, Any]
 Reader = Callable[[str], Any]
+Value = str | bool | None  # a key's value in an entry; None takes the key out
 
 
 class Doubt(Exception):
@@ -119,7 +120,7 @@ def _windows(listed: object) -> list[dict[str, Any]]:
     return listed
 
 
-def entry_lines(entry: Mapping[str, str], indent: int) -> list[str]:
+def entry_lines(entry: Mapping[str, str | bool], indent: int) -> list[str]:
     """<entry> as lines of the list: `- name: ...` at <indent>, its other keys under it."""
     pad = " " * indent
     first, *rest = entry.items()
@@ -172,7 +173,7 @@ def _with_newline(lines: list[str]) -> list[str]:
     return lines
 
 
-def _inserted(text: str, doc: Document, entry: Mapping[str, str]) -> str:
+def _inserted(text: str, doc: Document, entry: Mapping[str, str | bool]) -> str:
     """<text> with <entry>'s lines put at the end of its list (or a list made for it), as text."""
     lines = _with_newline(text.splitlines(keepends=True))
     keys = _key_lines(lines)
@@ -193,7 +194,7 @@ def _inserted(text: str, doc: Document, entry: Mapping[str, str]) -> str:
     return "".join([*lines[:put], *new, *lines[put:]])
 
 
-def add(text: str, entry: Mapping[str, str], read: Reader = read_yaml) -> str:
+def add(text: str, entry: Mapping[str, str | bool], read: Reader = read_yaml) -> str:
     """sessions.yml's <text> with <entry> (its `name` first) added at the end of its list, every other line as
     it was. Doubt, with nothing to write, for a file of another shape, a window it lists already, or a result
     that does not read back as the same document with exactly that entry added."""
@@ -274,14 +275,14 @@ def _key_line(lines: Sequence[str], start: int, end: int, key: str, column: int)
     return None
 
 
-def _changed_line(line: str, column: int, key: str, value: str) -> str:
+def _changed_line(line: str, column: int, key: str, value: str | bool) -> str:
     """<line> (`key: old # note`) with <value> in place of the old value; its comment kept."""
     rest = line[column + len(key) + 1 :].rstrip("\n")
     note = NOTE.search(rest)
     return f"{line[:column]}{key}: {init_plan.yaml_scalar(value)}{note.group(0) if note else ''}\n"
 
 
-def _set_key(lines: list[str], bounds: tuple[int, int], column: int, key: str, value: str | None) -> None:
+def _set_key(lines: list[str], bounds: tuple[int, int], column: int, key: str, value: Value) -> None:
     """<lines> with <key> of the item at <bounds> set to <value> (None: taken out), in place."""
     start, end = bounds
     at = _key_line(lines, start, end, key, column)
@@ -307,7 +308,7 @@ def _only_keys_changed(before: Sequence[str], after: Sequence[str], keys: Sequen
     return True
 
 
-def _changed_lines(lines: list[str], count: int, index: int, values: Mapping[str, str | None]) -> list[str]:
+def _changed_lines(lines: list[str], count: int, index: int, values: Mapping[str, Value]) -> list[str]:
     """<lines> with each key of <values> set or taken out in the <index>th of the list's <count> entries."""
     keys = _key_lines(lines)
     if len(keys) != 1 or not BLOCK.match(lines[keys[0]]):
@@ -323,13 +324,13 @@ def _changed_lines(lines: list[str], count: int, index: int, values: Mapping[str
     return new
 
 
-def changed_entry(entry: Mapping[str, Any], values: Mapping[str, str | None]) -> dict[str, Any]:
+def changed_entry(entry: Mapping[str, Any], values: Mapping[str, Value]) -> dict[str, Any]:
     """<entry> with each key of <values> set to its value, or taken out where it is None."""
     kept = {key: value for key, value in entry.items() if key not in values}
     return kept | {key: value for key, value in values.items() if value is not None}
 
 
-def change(text: str, name: str, values: Mapping[str, str | None], read: Reader = read_yaml) -> str:
+def change(text: str, name: str, values: Mapping[str, Value], read: Reader = read_yaml) -> str:
     """sessions.yml's <text> with window <name>'s entry changed: each key of <values> set to its value, or
     taken out where it is None; every other line as it was, a comment after a changed value kept. The same
     <text> when the entry says that already. Doubt, with nothing to write, for a window it does not list, an

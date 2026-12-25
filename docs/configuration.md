@@ -341,10 +341,11 @@ bosun then neither fetches nor moves it; you do, when you want the new code live
 doctor` lists how far behind it is without a warning. It holds for the checkout, so also for another window started in
 the same one (`bosun send --new`). The key wins over `BOSUN_FAST_FORWARD_CHECKOUTS` for its window, so `true` brings one
 window's checkout up where the setting is `0`. A value that is neither, or a `sessions.yml` that does not read, leaves
-the checkout as it is, with a line in the log. It is read at each start, so it needs no restart to take effect. Only
-you set it, by hand: `bosun config` has no field for it, as it refuses `BOSUN_FAST_FORWARD_CHECKOUTS` to an agent.
-The window reads the older `CLAUDE.md` in that checkout;
-its worktrees still start from the branch you make them from.
+the checkout as it is, with a line in the log. It is read at each start, so it needs no restart to take effect.
+Edit the entry, or run `bosun config sessions set exporter fast_forward=false`; the orchestrator can do that on [your
+yes](commands.md#changing-bosuns-config-on-your-yes). The setting for every window, `BOSUN_FAST_FORWARD_CHECKOUTS`,
+stays yours to set. The window reads the older `CLAUDE.md` in that checkout; its worktrees still start from the branch
+you make them from.
 
 ## Running repo sessions on Codex
 
