@@ -56,7 +56,8 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   a restart did not start (exit 5); `reload_changed_jobs` in `lib/common.sh`
   (also install.sh's); its smoke section's next version is `tests/sandbox/update_patch.sh`.
 - `lib/common.sh`: config defaults (`load_config`) and shared helpers: the window list
-  (`window_specs`: orchestrator, sessions.yml entries, checkin), tmux, the one
+  (`window_specs`: orchestrator, sessions.yml entries, checkin; every reader of sessions.yml goes through
+  `read_sessions`, or `sessions_file.read_yaml` in Python, which try `/usr/bin/ruby` when the first does not run), tmux, the one
   launch path (`build_launch_command`, used by `start`, `refresh` and `send`), and the launchd
   labels and plist rendering (from `templates/launchd.plist`, `launchd-watchdog.plist`,
   `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist`, `launchd-tmux.plist` and `launchd-app.plist`

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -18,8 +20,21 @@ from typing import Any
 import init_plan
 
 
-# Reads YAML on stdin as the list [document], so that an empty file (null) reads too.
-READ_YAML = "require 'yaml'; require 'json'; print JSON.generate([YAML.safe_load(STDIN.read)])"
+# Reads YAML on stdin as the list [document], so that an empty file (null) reads too. What is wrong in the
+# YAML ends it with REFUSED and one line; any other failure is Ruby's own, before it read.
+REFUSED = 3
+READ_YAML = f"""
+require 'yaml'
+require 'json'
+begin
+  print JSON.generate([YAML.safe_load(STDIN.read)])
+rescue StandardError => e
+  STDERR.puts e.message.lines.first
+  exit {REFUSED}
+end
+"""
+SYSTEM_RUBY = "/usr/bin/ruby"  # as SYSTEM_RUBY in lib/common.sh
+OTHER_RUBYS = ("RUBYOPT", "RUBYLIB", "GEM_HOME", "GEM_PATH")  # what is set for the first ruby on the PATH
 READ_TIMEOUT_SECONDS = 30
 KEY = "sessions"
 BLOCK = re.compile(r"^sessions:[ \t]*(#.*)?\n?$")  # `sessions:`, its list in the lines below
@@ -36,23 +51,46 @@ class Doubt(Exception):
     """sessions.yml could not be changed with certainty; the text says why, in one line."""
 
 
+class NotRead(Doubt):
+    """Ruby itself did not run, or failed before it read the file: nothing is known of what the file holds."""
+
+
 def read_yaml(text: str) -> Any:
     """<text> read as bosun reads sessions.yml (Ruby's YAML.safe_load: no aliases, no tags), as JSON's types;
-    Doubt when Ruby cannot read it."""
+    Doubt when Ruby cannot read it. As in the shell (read_sessions in lib/common.sh), SYSTEM_RUBY reads it
+    once when the first ruby on the PATH is missing or does not get to it."""
+    try:
+        return _read_with("ruby", text, os.environ)
+    except NotRead as exc:
+        first = os.path.realpath(shutil.which("ruby") or "")
+        if not os.access(SYSTEM_RUBY, os.X_OK) or first == os.path.realpath(SYSTEM_RUBY):
+            raise
+        unread = exc
+    try:
+        return _read_with(SYSTEM_RUBY, text, {k: v for k, v in os.environ.items() if k not in OTHER_RUBYS})
+    except NotRead as exc:
+        raise NotRead(f"{unread}; nor did the next one: {exc}") from exc
+
+
+def _read_with(ruby: str, text: str, env: Mapping[str, str]) -> Any:
+    """<text> read by <ruby>; NotRead when that Ruby did not get to it, Doubt when the YAML is at fault."""
     try:
         result = subprocess.run(
-            ["ruby", "-e", READ_YAML],
+            [ruby, "-e", READ_YAML],
             input=text,
             capture_output=True,
             text=True,
             timeout=READ_TIMEOUT_SECONDS,
             check=False,
+            env=env,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise Doubt(f"could not run ruby to read it: {exc}") from exc
-    if result.returncode != 0:
-        said = (result.stderr.strip().splitlines() or ["it exited " + str(result.returncode)])[-1]
+        raise NotRead(f"could not run {ruby} to read it: {exc}") from exc
+    said = (result.stderr.strip().splitlines() or ["it said nothing"])[-1]
+    if result.returncode == REFUSED:
         raise Doubt(f"it does not read as YAML bosun takes: {said}")
+    if result.returncode != 0:
+        raise NotRead(f"{ruby}, which reads it, failed (exit {result.returncode}): {said}")
     return json.loads(result.stdout)[0]
 
 

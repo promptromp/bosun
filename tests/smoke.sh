@@ -5092,7 +5092,7 @@ check "... says so" contains "$out" "dropped $wtp_open: "
 check "... and removes the worktree" bash -c '[ ! -e "$1/delivered" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
 rm "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 
-section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,libexec/bosun-context,libexec/bosun-doctor,libexec/bosun-sessions,lib/setup-helpers.sh,lib/setup_steps.py,lib/morning_setup.py,examples/generic/setup.sh'
+section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,libexec/bosun-context,libexec/bosun-doctor,libexec/bosun-sessions,libexec/bosun-launch,lib/sessions_file.py,lib/setup-helpers.sh,lib/setup_steps.py,lib/morning_setup.py,examples/generic/setup.sh'
 SETUP_CFG="$WORK/setup-config"
 mkdir -p "$SETUP_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$SETUP_CFG/"
@@ -5207,19 +5207,27 @@ check "... but a login the browser approves at once does not" bash -c '! grep -q
 ctx="$(BOSUN_CONFIG_DIR="$SSO_CFG" "$BOSUN" context 2>&1)"
 check "... and once a later run logged in, context no longer lists it" bash -c 'grep -q "^## Morning setup" <<<"$1" && ! grep -q "aws profile books-" <<<"$1"' _ "$ctx"
 rm -f "$WORK/aws.corp-login"
-# A ruby that is killed as it starts, as macOS did with one whose library an upgrade had replaced.
+# A ruby that is killed as it starts, as macOS did with one whose library an upgrade had replaced: the system's reads
+# sessions.yml, for the window list and for a launch.
+unread="$BOSUN_CONFIG_DIR/sessions.yml"
+listed="$("$BOSUN" sessions --json)"
+launched="$("$BOSUN" launch --fingerprint alpha)"
 printf '#!/bin/sh\nkill -KILL $$\n' >"$HOME/.local/bin/ruby"
 chmod +x "$HOME/.local/bin/ruby"
-unread="$BOSUN_CONFIG_DIR/sessions.yml"
 killed="$HOME/.local/bin/ruby, which reads it, was killed by signal 9 (KILL, exit 137)"
-check "context still runs to its end while sessions.yml cannot be read" bash -c '"$1" context >"$2" 2>&1' _ "$BOSUN" "$WORK/killed-context.out"
-check "... and lists it under Morning setup with the cause and what checks it" bash -c '
-  sed -n "/^## Morning setup/,/^\$/p" "$1" | grep -F "bosun cannot read $2 " | grep -F ": $3 | fix: " | grep -qF "bosun doctor"' \
-  _ "$WORK/killed-context.out" "$unread" "$killed"
-check "... which says the cause too" contains "$("$BOSUN" doctor 2>&1)" "could not read $unread: $killed"
-check "... as any command that lists the windows does" contains "$("$BOSUN" sessions 2>&1)" "could not read $unread: $killed"
+check "with a ruby that is killed as it starts, the windows are listed all the same" [ "$("$BOSUN" sessions --json)" = "$listed" ]
+check "... and a window launches with the same settings" [ "$("$BOSUN" launch --fingerprint alpha)" = "$launched" ]
+check "... the day's log says once which ruby read the file, and why" [ "$(cat "$BOSUN_LOG_DIR"/sessions-*.log | grep -cF "read $unread with /usr/bin/ruby: $killed")" = 1 ]
+check "... and doctor warns of it" contains "$("$BOSUN" doctor 2>&1)" "sessions.yml is read with /usr/bin/ruby: $killed"
+check "... while context has no line for it" bash -c '! "$1" context 2>&1 | grep -q "^- bosun cannot read"' _ "$BOSUN"
 rm "$HOME/.local/bin/ruby"
-check "once it reads again the line is gone" bash -c '! "$1" context 2>&1 | grep -q "^- bosun cannot read"' _ "$BOSUN"
+printf 'sessions: [\n' >"$WORK/broken-sessions.yml"
+unread="$WORK/broken-sessions.yml"
+check "context still runs to its end while sessions.yml cannot be read" bash -c 'BOSUN_SESSIONS_FILE="$3" "$1" context >"$2" 2>&1' _ "$BOSUN" "$WORK/unread-context.out" "$unread"
+check "... and lists it under Morning setup with the cause and what checks it" bash -c '
+  sed -n "/^## Morning setup/,/^\$/p" "$1" | grep -F "bosun cannot read $2 " | grep -F ": YAML error at line " | grep -qF "bosun doctor"' \
+  _ "$WORK/unread-context.out" "$unread"
+check "... which says the cause too" contains "$(BOSUN_SESSIONS_FILE="$unread" "$BOSUN" doctor 2>&1)" "could not read $unread: YAML error at line "
 LOGIN_CFG="$WORK/login-config"
 mkdir -p "$LOGIN_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$LOGIN_CFG/"

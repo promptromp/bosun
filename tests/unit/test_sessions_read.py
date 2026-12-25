@@ -14,10 +14,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 GOOD = "sessions:\n  - name: exporter\n    dir: /work/exporter\n    connectors: [tracker, wiki]\n"
-SHELL = 'source "$1/lib/common.sh"; load_config; PATH="$2${2:+:}$PATH"; shift 2; "$@"'
+SHELL = 'source "$1/lib/common.sh"; load_config; PATH="$2${2:+:}$PATH"; SYSTEM_RUBY="$3"; shift 3; "$@"'
 # What the ruby of a Homebrew upgrade did on 2026-12-24, from 17:00 to the restart of the Mac: macOS killed
 # each one as it started (its new library's code signature was refused), so it never said a word.
 KILLED = "#!/bin/sh\nkill -KILL $$\n"
+RUBY = str(shutil.which("ruby"))  # one that works, in SYSTEM_RUBY's place
 UNLOADED = '#!/bin/sh\necho "dyld[$$]: Library not loaded: /opt/lib/libruby.dylib" >&2\nexit 5\n'
 
 
@@ -29,19 +30,23 @@ class SessionsReadTest(unittest.TestCase):
         self.file = self.work / "sessions.yml"
         self.file.write_text(GOOD)
         self.ruby = ""  # a folder to find ruby in first
+        self.second = ""  # SYSTEM_RUBY: none, unless a test sets it
+        self.logs = self.work / "logs"
+        self.logs.mkdir()
 
     def stand_in(self, script: str) -> str:
         """A ruby that is <script>; its path."""
         folder = self.work / "bin"
-        folder.mkdir()
+        folder.mkdir(exist_ok=True)
         (folder / "ruby").write_text(script)
         (folder / "ruby").chmod(0o755)
         self.ruby = str(folder)
         return str(folder / "ruby")
 
     def shell(self, *command: str) -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "BOSUN_SESSIONS_FILE": str(self.file), "BOSUN_COMMAND": "sessions"}
-        argv = ["/bin/bash", "-c", SHELL, "_", str(ROOT), self.ruby, *command]
+        env = {**os.environ, "BOSUN_SESSIONS_FILE": str(self.file), "BOSUN_COMMAND": "start"}
+        env["BOSUN_LOG_DIR"] = str(self.logs)
+        argv = ["/bin/bash", "-c", SHELL, "_", str(ROOT), self.ruby, self.second, *command]
         return subprocess.run(
             argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, check=False
         )
@@ -57,6 +62,14 @@ class SessionsReadTest(unittest.TestCase):
         self.assertEqual(len(died.stderr.splitlines()), 1, died.stderr)
         self.assertTrue(died.stderr.endswith(f"ERROR: could not read {self.file}: {cause}\n"), died.stderr)
         return cause
+
+    def tools(self, *more: str) -> Path:
+        """A PATH with what the shell needs, and <more>, and no ruby (Linux has one in /bin)."""
+        tools = self.work / "tools"
+        tools.mkdir()
+        for name in ("grep", "tail", "sed", *more):
+            (tools / name).symlink_to(str(shutil.which(name)))
+        return tools
 
     def test_a_file_that_reads_has_no_problem(self) -> None:
         self.assertEqual(self.shell("sessions_problem").stdout, "")
@@ -74,12 +87,78 @@ class SessionsReadTest(unittest.TestCase):
         self.assertEqual(self.problem(), f"{ruby}, which reads it, {why}")
 
     def test_no_ruby_at_all(self) -> None:
-        tools = self.work / "tools"  # a PATH with what the shell needs and no ruby (Linux has one in /bin)
-        tools.mkdir()
-        for name in ("grep", "tail", "sed"):
-            (tools / name).symlink_to(str(shutil.which(name)))
+        tools = self.tools()
         found = self.shell("eval", f"PATH='{tools}'; hash -r; sessions_problem")
         self.assertEqual(found.stdout, "ruby, which reads it, is not on the PATH (exit 127)\n")
+
+    def logged(self) -> list[str]:
+        """What the day's `sessions` log says, without the time."""
+        return [line.split("] ", 1)[1] for path in self.logs.glob("sessions-*.log") for line in path.open()]
+
+    def test_the_systems_ruby_reads_it_when_the_first_does_not_run(self) -> None:
+        self.second = RUBY
+        unloaded = "#!/bin/sh\necho 'cannot load its YAML library: no such file' >&2\nexit 4\n"
+        cut_short = "#!/bin/sh\necho 'half a window'\nkill -KILL $$\n"
+        for script in (KILLED, UNLOADED, unloaded, cut_short):
+            with self.subTest(script):
+                ruby = self.stand_in(script)
+                found = self.shell("window_specs")
+                self.assertEqual((found.returncode, found.stderr), (0, ""))
+                self.assertEqual(len([x for x in found.stdout.splitlines() if "\tsession\t" in x]), 1)
+                self.assertNotIn("half a window", found.stdout)
+                self.assertEqual(self.shell("sessions_problem").stdout, "")
+                last = self.logged()[-1]
+                self.assertTrue(
+                    last.startswith(f"read {self.file} with {RUBY}: {ruby}, which reads it, "), last
+                )
+        self.assertEqual(len(self.logged()), len(set(self.logged())))  # one line a day for each reason
+
+    def test_the_systems_ruby_reads_it_when_there_is_no_other(self) -> None:
+        tools = self.tools("env", "date", "wc", "tr")
+        found = self.shell("eval", f"PATH='{tools}'; hash -r; SYSTEM_RUBY='{RUBY}'; session_specs")
+        self.assertIn("exporter\t/work/exporter\tsession\t", found.stdout, found.stderr)
+        self.assertIn("ruby, which reads it, is not on the PATH", self.logged()[0])
+
+    def test_the_systems_ruby_gets_nothing_set_for_the_other(self) -> None:
+        self.second = RUBY
+        self.stand_in(KILLED)
+        with mock.patch.dict(os.environ, {"RUBYOPT": "-rno_such_library"}):
+            self.assertEqual(self.shell("sessions_problem").stdout, "")
+
+    def test_a_windows_own_settings_are_read_by_the_systems_ruby_too(self) -> None:
+        self.file.write_text(GOOD + "    autocompact: 300000\n")
+        self.second = RUBY
+        self.stand_in(KILLED)
+        self.assertEqual(self.shell("window_autocompact", "exporter").stdout, "300000\n")
+        listed = self.shell("window_list", "exporter", "connectors", "", "BOSUN_CONNECTORS")
+        self.assertEqual(listed.stdout, "tracker, wiki\n")
+
+    def test_a_mistake_in_the_file_is_not_tried_again(self) -> None:
+        self.second = str(self.work / "second")
+        Path(self.second).write_text(f"#!/bin/sh\ntouch '{self.work}/ran'\n")
+        Path(self.second).chmod(0o755)
+        self.file.write_text("sessions: [\n")
+        self.assertIn("YAML error at line", self.problem())
+        self.assertFalse((self.work / "ran").exists())
+        self.assertEqual(self.logged(), [])
+
+    def test_a_mistake_in_the_file_is_said_by_the_systems_ruby_too(self) -> None:
+        self.second = RUBY
+        self.stand_in(KILLED)
+        self.file.write_text("sessions: [\n")
+        self.assertRegex(self.problem(), r"^YAML error at line \d+")
+
+    def test_neither_ruby_runs(self) -> None:
+        ruby = self.stand_in(KILLED)
+        self.second = str(self.work / "second")
+        Path(self.second).write_text(UNLOADED)
+        Path(self.second).chmod(0o755)
+        self.assertEqual(
+            self.problem(),
+            f"{ruby}, which reads it, was killed by signal 9 (KILL, exit 137); nor did the next one: "
+            f"{self.second}, which reads it, failed (exit 5): "
+            "dyld: Library not loaded: /opt/lib/libruby.dylib",
+        )
 
     def test_a_yaml_error_with_its_line(self) -> None:
         self.file.write_text("sessions:\n  - name: 'exporter\n    dir: /work\n")

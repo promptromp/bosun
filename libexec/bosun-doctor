@@ -63,6 +63,14 @@ check_tools() {
   done
 }
 
+# The ruby that reads sessions.yml, when it is not the first on the PATH (read_sessions): bosun goes on, but the first
+# one needs repair. A file that cannot be read at all is check_config's.
+check_sessions_ruby() {
+  [ -f "$BOSUN_SESSIONS_FILE" ] || return 0
+  session_specs >/dev/null 2>&1
+  [ -z "$sessions_fallback" ] || warn "sessions.yml is read with $SYSTEM_RUBY: $sessions_fallback"
+}
+
 # What each agent in use says of its install (agent_state.py install-finding: Codex's code-mode host, and Claude Code
 # itself, which macOS may hold at their first launch from a window while they carry Homebrew's download mark); an
 # agent with nothing to say prints nothing.
@@ -785,6 +793,7 @@ report() {
   part check_preflight
   heading "Tools (as launchd sees them)"
   part check_tools
+  part check_sessions_ruby
   part check_agent_installs
   heading "Claude Code login"
   part check_claude_login
