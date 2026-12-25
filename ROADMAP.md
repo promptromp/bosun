@@ -299,8 +299,9 @@ every `ruby` as it started (its library's code signature was refused) until the 
 lines "could not read sessions.yml" with no cause, and 19 alerts (learn:2026-12-24/k4zybq). Now the error names the
 cause (`read_sessions` in `lib/common.sh`), the watchdog alerts once per error text, repeats it every 4 hours and
 says when it stopped (`lib/log_errors.py`), and `bosun context` lists it under **Morning setup** until it reads.
-And such a Ruby no longer stops bosun: `/usr/bin/ruby` reads the file when the first one on the PATH does not run, in
-the shell and in Python (`lib/sessions_file.py`), with a line in the day's log and a warning from `bosun doctor`.
+And such a Ruby no longer keeps the windows from starting: `/usr/bin/ruby` reads the file when the first one on the
+PATH does not run, in the shell and in Python (`lib/sessions_file.py`), with a line in the day's log and a warning
+from `bosun doctor`. (The launchd job files are still filled in with the first one alone.)
 
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
