@@ -7811,6 +7811,11 @@ FAKE
   check "a person's own agy run gets no answer from any hook, not even for git" wait_for 60 grep -q "PreToolUse git status: no answer" "$WORK/person-agy.log"
   check "... and bosun's hooks wrote no status for it" bash -c '[ "$(ls "$1/agy" | tr "\n" " ")" = "agyl.json " ]' _ "$AL_STATE"
   al_tmux kill-window -t "=agy-live:=person"
+  # Another bosun's window of the same name (its own log folder), which runs while this one restarts.
+  mkdir -p "$WORK/elsewhere"
+  al_tmux new-session -d -s elsewhere -c "$AGY_REPO" "env -u BOSUN_HOOK_CMD -u BOSUN_WINDOW -u BOSUN_CONVERSATION '$AGY_STAND_IN' --log-file '$WORK/elsewhere/agy-agyl.log'"
+  elsewhere_runs() { pgrep -f -- "--log-file $WORK/elsewhere/agy-agyl.log" >/dev/null; }
+  check "an agy of the same name runs under another log folder" wait_for 30 elsewhere_runs
   conversations_before="$(al_conversations)"
   al stop >/dev/null
   check "stop leaves no agy of this run running" wait_for 60 bash -c '! pgrep -f "$1 -c.*$2/state/logs" >/dev/null' _ "$AGY_STAND_IN" "$WORK"
@@ -7821,6 +7826,8 @@ FAKE
   check "... which the stand-in resumed, as its log says" wait_for 60 grep -q "resumed conversation $conversation" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... the same one, under the same name" test "$(al_conversation agyl)" = "$conversation"
   check "... and made no new one" test "$(al_conversations)" = "$conversations_before"
+  check "... with the other agy of its name still running, which it was not taken for" elsewhere_runs
+  al_tmux kill-session -t "=elsewhere"
   al stop >/dev/null
   wait_for 60 bash -c '! pgrep -f "$1 -c.*$2/state/logs" >/dev/null' _ "$AGY_STAND_IN" "$WORK" # its conversation is held while it runs
   # A resume with no prompt: agy is idle and fires no hook, and bosun already knows the window and its conversation.

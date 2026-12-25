@@ -7,10 +7,11 @@ Usage: agy_state.py logged-in                      exit 0 if agy has a login and
        agy_state.py api-key                        exit 0 if agy runs on a Gemini API key (no Remote Control)
        agy_state.py resolve <workdir> <name>       print the conversation bosun knows by <name> there
        agy_state.py live <conversation-id>         print the pid of a running agy holding it
-       agy_state.py launched <name> <version> [<pane> <socket> <folder> [<conversation>]]
+       agy_state.py launched <name> <version> [<pane> <socket> <folder> [<conversation> [<log file>]]]
                                                    record that window <name> starts on agy <version>,
                                                    in tmux pane <pane> of the server at <socket>,
-                                                   in <folder>, resuming <conversation> if one is given
+                                                   in <folder>, resuming <conversation> if one is given,
+                                                   with <log file> as its --log-file
        agy_state.py hold-release (<name> | --pane <pane>)
                                                    release the command the window's hook holds for the
                                                    phone: agy's own dialog asks (lib/agy_hold.py)
@@ -24,7 +25,9 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
   - bosun never reads another process's environment: macOS 27.2 keeps it from `ps eww`, even for a user's own
     processes. What it relies on is a process's command line and its own status file. `bosun launch` starts
     agy with `--log-file <logs>/agy-<conversation name>.log` among the flags before the first prompt, so a
-    process whose command line has that is bosun's window <name>, whatever its folder. The launch writes
+    process whose command line has that is bosun's window <name>, whatever its folder. Another bosun (its
+    own state folder: a test's, say) can have a window of that name, so the launch writes the log file's path
+    into the status file too, and only a process with that very path is the window (`marker`). It also writes
     the window's tmux pane and server socket into the status file, which is where the screen is looked for,
     and its folder, which names its conversation when agy's SessionStart hook says none.
   - agy has no status of its own to read. bosun's plugin hooks write a status file per window,
@@ -224,7 +227,9 @@ RUN_FIELDS = (
     "pane",
     "socket",
     "folder",
+    "log",
 )
+LAUNCH_ARGS = ("pane", "socket", "folder", "conversation", "log")  # what `launched` is told, in this order
 # The log file's flag, a word of its own with its value one word after it, in agy's command line at launch.
 LOG_FILE = re.compile(r"(?<!\S)--log-file[= ](\S+)")
 LOG_NAME = re.compile(r"agy-(.+)\.log")  # the log file's name: the conversation name in it
@@ -233,6 +238,8 @@ FIRST_PROMPT = re.compile(r"(?<!\S)--prompt-interactive(?:=|\s)")  # where the l
 # Slack, say), so a flag read for the launch settings is the first of its kind.
 MODEL_FLAG = re.compile(r"(?<!\S)--model(?:=|\s+)(\S+)")
 EFFORT_FLAG = re.compile(r"(?<!\S)--effort(?:=|\s+)(\S+)")
+# ps escapes what is not ASCII without a UTF-8 locale, which launchd's jobs have not; every Mac has this one.
+PS_LOCALE = "en_US.UTF-8"
 PS_TIMEOUT_SECONDS = 10
 CAPTURE_TIMEOUT_SECONDS = 5
 
@@ -349,27 +356,33 @@ def write_status(name: str, **fields: Any) -> None:
     write_atomically(status_path(name), json.dumps({**read_status(name), **fields}, indent=1))
 
 
-def launched(
-    name: str, version: str, pane: str = "", socket: str = "", folder: str = "", conversation: str = ""
-) -> None:
-    """A launch of the window <name> on agy <version> ("" when it is not known), in tmux pane <pane> of the
-    server at <socket> ("" outside tmux: then the window's screen is never looked at), in <folder>. Everything
-    the last run of the window left in its status file about itself goes, its status, when that changed, its
-    conversation, its pane and its folder: the file would otherwise show a window that has not started as the
-    one that ended, and it is never seen starting. What was last said stays, as that is the hooks' own
-    memory. A launch that resumes <conversation> knows it, and agy fires no hook until the window's first
-    prompt (and a quiet resume has none), so the window is on record at once, idle, with that conversation;
-    a new conversation is named by its first hook and is no session before."""
+def launched(name: str, version: str, *run: str) -> None:
+    """A launch of the window <name> on agy <version> ("" when it is not known). <run> is where and with what,
+    in the order of LAUNCH_ARGS, each "" or left out when there is none: in tmux pane <pane> of the server at
+    <socket> (none outside tmux: then the window's screen is never looked at), in <folder>, resuming
+    <conversation>, with <log> as its --log-file, which tells its process from another bosun's (`marker`).
+    Everything the last run of the window left in its status file about itself goes, its status, when that
+    changed, its conversation, its pane, its folder and its log file: the file would otherwise show a window
+    that has not started as the one that ended, and it is never seen starting. What was last said stays, as
+    that is the hooks' own memory. A launch that resumes <conversation> knows it, and agy fires no hook until
+    the window's first prompt (and a quiet resume has none), so the window is on record at once, idle, with
+    that conversation; a new conversation is named by its first hook and is no session before."""
     kept = {key: value for key, value in read_status(name).items() if key not in RUN_FIELDS}
-    where = {"pane": pane, "socket": socket} if pane and socket else {}
-    here = {"folder": folder} if folder else {}
-    resumed = (
-        {"conversationId": conversation, "status": IDLE, "statusUpdatedAt": now_ms()} if conversation else {}
-    )
     write_atomically(
         status_path(name),
-        json.dumps({**kept, "version": version or None, **where, **here, **resumed}, indent=1),
+        json.dumps({**kept, "version": version or None, **launch_fields(run)}, indent=1),
     )
+
+
+def launch_fields(run: tuple[str, ...]) -> dict[str, Any]:
+    """What a launch with <run> (`launched`) writes in the window's status file. A pane without its server's
+    socket cannot be looked at, so neither is written."""
+    given: dict[str, Any] = {key: value for key, value in zip(LAUNCH_ARGS, run, strict=False) if value}
+    if not {"pane", "socket"} <= given.keys():
+        given = {key: value for key, value in given.items() if key not in ("pane", "socket")}
+    if conversation := given.pop("conversation", None):
+        given.update(conversationId=conversation, status=IDLE, statusUpdatedAt=now_ms())
+    return given
 
 
 def write_status_if_unchanged(name: str, since: Any, **fields: Any) -> dict[str, Any]:
@@ -634,20 +647,22 @@ def is_agy_command(words: str) -> bool:
     return os.path.basename(first) == os.path.basename(agy_bin())
 
 
-def parse_marker(words: str) -> str | None:
-    """The name of the window whose agy has command line <words>, None if it is not agy launched by bosun.
-    The launch puts `--log-file <logs>/agy-<name>.log` among its flags before the first prompt; the prompt,
-    which comes after them and can say anything, never counts, and the last such flag is the launch's own
-    (BOSUN_AGY_FLAGS come first)."""
+def log_file_of(words: str) -> str | None:
+    """The log file the launch gave the agy with command line <words>, None if it is not agy launched by
+    bosun. The launch puts `--log-file <logs>/agy-<name>.log` among its flags before the first prompt; the
+    prompt, which comes after them and can say anything, never counts, and the last such flag is the launch's
+    own (BOSUN_AGY_FLAGS come first)."""
     if not is_agy_command(words):
         return None
     flags = FIRST_PROMPT.split(words, maxsplit=1)[0]
-    names = [
-        found.group(1)
-        for path in LOG_FILE.findall(flags)
-        if (found := LOG_NAME.fullmatch(os.path.basename(path)))
-    ]
-    return names[-1] if names else None
+    logs = [path for path in LOG_FILE.findall(flags) if LOG_NAME.fullmatch(os.path.basename(path))]
+    return logs[-1] if logs else None
+
+
+def parse_marker(words: str) -> str | None:
+    """The name of the window whose agy has command line <words> (`log_file_of`), of this bosun or another."""
+    found = LOG_NAME.fullmatch(os.path.basename(log_file_of(words) or ""))
+    return found.group(1) if found else None
 
 
 def run_ps(args: list[str]) -> str:
@@ -657,8 +672,9 @@ def run_ps(args: list[str]) -> str:
             check=False,
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             errors="replace",
+            env={**os.environ, "LC_ALL": PS_LOCALE},
             timeout=PS_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -682,7 +698,15 @@ def process_table() -> list[tuple[int, str]]:
 
 
 def marker(pid: int | str) -> str | None:
-    return parse_marker(process_command(pid))
+    """The name of this bosun's window whose agy is process <pid>, None if it is none's. A window of the same
+    name under another state folder has another log file than the one this window's launch wrote down. A
+    status file with none (a window an older bosun launched) goes by the name alone: taking this window's own
+    agy for another's would let a second one start on its conversation."""
+    words = process_command(pid)
+    name = parse_marker(words)
+    if name is None or read_status(name).get("log") not in (None, log_file_of(words)):
+        return None
+    return name
 
 
 # ---- the screen of a window that reads busy
@@ -2493,7 +2517,7 @@ def ready() -> bool:
 
 
 def cmd_launched(args: list[str]) -> int:
-    if len(args) not in (2, 5, 6):
+    if len(args) not in (2, 5, 6, 7):
         return USAGE
     launched(*args)
     return 0

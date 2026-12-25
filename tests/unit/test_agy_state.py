@@ -528,6 +528,23 @@ class RecordTest(AdapterCase):
         self.assertIsNone(agy_state.live_pid("nobody"))
         self.assertEqual(agy_state.registered(["999", "22"]), "22")
 
+    def test_a_window_of_the_same_name_under_another_bosun_is_not_this_one(self) -> None:
+        self.processes[23] = "/opt/bin/agy --log-file /elsewhere/logs/agy-repo-a.log"
+        agy_state.launched("repo-a", "1.5.5", "", "", "/work/a", "conv-9", "/state/logs/agy-repo-a.log")
+        self.assertIsNone(agy_state.marker(23))
+        self.assertIsNone(agy_state.record(23))
+        self.assertIsNone(agy_state.live_pid("conv-9"))  # so nothing keeps the window from starting again
+        self.assertIsNone(agy_state.live_status("repo-a"))
+        self.processes[24] = command_of("repo-a")
+        self.assertEqual(agy_state.marker(24), "repo-a")
+        self.assertEqual(agy_state.live_pid("conv-9"), 24)
+
+    def test_a_window_launched_before_the_log_file_was_written_down_goes_by_its_name(self) -> None:
+        self.processes[25] = command_of("repo-a")
+        agy_state.launched("repo-a", "1.5.5", "", "", "/work/a", "conv-9")
+        self.assertNotIn("log", agy_state.read_status("repo-a"))
+        self.assertEqual(agy_state.live_pid("conv-9"), 25)
+
     def test_running_skips_what_is_not_an_agy_window(self) -> None:
         self.window(31, "repo-a", "idle")
         self.processes[32] = "/usr/bin/vim notes.txt"
@@ -767,6 +784,23 @@ class LaunchSettingsTest(AdapterCase):
             self.assertEqual(agy_state.marker(64), "repo-a")
 
 
+class ProcessTest(unittest.TestCase):
+    """The real `ps`, on a process of this test's own."""
+
+    def test_a_path_that_is_not_ascii_reads_the_same_without_a_locale(self) -> None:
+        log = "/state/journaux-d-été/agy-repo-a.log"
+        wait = "import sys; sys.stdin.read()"
+        process = subprocess.Popen(
+            [sys.executable, "-c", wait, "--log-file", log], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+        )
+        self.addCleanup(process.wait)
+        assert process.stdin is not None
+        self.addCleanup(process.stdin.close)
+        with mock.patch.dict(os.environ, {"LC_ALL": "C", "LANG": "C"}):
+            self.assertTrue(agy_state.process_command(process.pid).endswith(f"--log-file {log}"))
+            self.assertIn(process.pid, [pid for pid, words in agy_state.process_table() if log in words])
+
+
 class LoginTest(AdapterCase):
     def onboarding(self, text: str) -> None:
         (self.cli_home / "cache").mkdir(exist_ok=True)
@@ -917,7 +951,13 @@ class CommandLineTest(AdapterCase):
         self.assertEqual(self.run_main("launched", "repo-a", "1.5.5", "", "", "/work/a", ""), (0, ""))
         self.assertNotIn("conversationId", agy_state.read_status("repo-a"))
         self.assertEqual(
-            self.run_main("launched", "a", "1", "", "", "/w", "c", "extra")[0], agent_files.USAGE
+            self.run_main("launched", "a", "1", "", "", "/w", "c", "/l/agy-a.log"),
+            (0, ""),
+        )
+        self.assertEqual(agy_state.read_status("a")["log"], "/l/agy-a.log")
+        self.assertEqual(
+            self.run_main("launched", "a", "1", "", "", "/w", "c", "/l/agy-a.log", "extra")[0],
+            agent_files.USAGE,
         )
 
     def test_logged_in_exits_0_or_3(self) -> None:
