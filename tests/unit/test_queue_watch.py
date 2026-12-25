@@ -119,6 +119,7 @@ def job(name: str, conclusion: str, runner: int = 7, steps: int = 4) -> dict[str
 
 TEST_FAILED = {"jobs": [job("lint", "success"), job("test", "failure")]}
 NO_RUNNER = {"jobs": [job("lint", "success"), job("smoke (macos)", "cancelled", runner=0, steps=0)]}
+MADE_UP = {"jobs": [*NO_RUNNER["jobs"], job("smoke (macos), again", "success")]}
 
 
 def head_runs(*created: str, branch: str = BRANCH) -> dict[str, Any]:
@@ -410,6 +411,23 @@ class QueueWatchTest(unittest.TestCase):
         self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER, "3": TEST_FAILED}))
         self.assertEqual(self.dropped()[0]["cause"], queue_watch.FAILED_RUN)
         self.assertNotIn("why", self.dropped()[0])
+
+    def test_a_queue_run_whose_second_try_passed_is_a_drop_only_once_it_left_the_queue(self) -> None:
+        """GitHub ends such a run `failure` and merges the PR some seconds later: queued until then. One that
+        is open and out of the queue left it for no fault of the change (the queue's time limit)."""
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        queued = {102: entry("2026-01-05T10:04:00Z", queued=True)}
+        self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": MADE_UP}, entries=queued))
+        self.assertEqual(self.dropped(), [])
+        lines = self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": MADE_UP}))
+        self.assertIn("no runner picked up smoke (macos) at first, though the second try passed", lines[0])
+        self.assertEqual([d["cause"] for d in self.dropped()], [queue_watch.INFRA])
+
+    def test_a_real_failure_beside_a_passed_second_try_is_a_failed_run(self) -> None:
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        both = {"jobs": [*MADE_UP["jobs"], *TEST_FAILED["jobs"]]}
+        self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": both}))
+        self.assertEqual([d["cause"] for d in self.dropped()], [queue_watch.FAILED_RUN])
 
     def test_unreadable_jobs_leave_a_failed_run(self) -> None:
         """A failed queue run whose jobs gh cannot read is recorded as a failed run, never lost."""

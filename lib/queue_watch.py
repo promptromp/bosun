@@ -22,11 +22,14 @@ read from what it leaves, and from the PR's place in the queue, which its issue 
 - or else, with auto-merge off (on: it waits for its checks), that group failed (a run's conclusion is
   a failure, a timeout or a startup failure): **failed run**; or **infrastructure** when every failed run's
   latest attempt failed only in jobs no runner picked up (lib/ci_infra.py: no runner, no step), read with
-  `gh api` (the run's jobs). An infrastructure drop also says whether the PR is still green: its head is the
-  commit its window's CI-green report was on (the latest report after its last hand-over says green with
-  nothing open, approvals.pr_ready, and a CI run on the head's branch was created for that commit before the
-  report: it was pushed by then, and has not moved since). The report records no commit, so the push is read
-  from GitHub (`gh api`, the head's workflow runs); when it cannot be told, the drop is recorded without it.
+  `gh api` (the run's jobs); also when their second try in the run passed (ci_infra.RETRIED): GitHub merges
+  such a PR from the queue, so one that is open and out of it left for another reason, such as the queue's
+  time limit, and not for the change. An infrastructure drop also says whether the PR is still green: its
+  head is the commit its window's CI-green report was on (the latest report after its last hand-over says
+  green with nothing open, approvals.pr_ready, and a CI run on the head's branch was created for that commit
+  before the report: it was pushed by then, and has not moved since). The report records no commit, so the
+  push is read from GitHub (`gh api`, the head's workflow runs); when it cannot be told, the drop is recorded
+  without it.
 
 Anything else is no verdict: UNKNOWN (GitHub has not computed it yet) is read again next time, a
 cancelled group alone says nothing. Watched: every open my-pr item with a merge run (the orchestrator
@@ -380,6 +383,7 @@ def read_rerun_facts(repo: str, run: str, runner: Runner = run_gh) -> ci_infra.R
         pr_state=field_text(pr, "state"),
         pr_head=field_text(pr.get("head") or {}, "sha"),
         verdict=ci_infra.classify(field_text(data, "conclusion"), jobs),
+        made_up=ci_infra.made_up_for(jobs),
     )
 
 
@@ -577,7 +581,7 @@ class Reader:
             verdicts = [run_verdict(repo, r, self.runner) for r in failed]
         except QueueWatchError:
             return drop
-        if verdicts and all(v.kind == ci_infra.INFRA for v in verdicts):
+        if verdicts and all(v.kind in ci_infra.NO_FAULT for v in verdicts):
             return replace(drop, cause=INFRA, why="; ".join(v.why for v in verdicts))
         return drop
 

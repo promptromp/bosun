@@ -257,6 +257,7 @@ impacted_map = [
     "tools/sandbox_keep.py=tests/unit/test_sandbox_keep.py",
     ".pre-commit-config.yaml=tests/unit/test_unit_hook.py",
     ".github/workflows/ci.yml=tests/unit/test_unit_hook.py",
+    ".github/workflows/ci.yml=tests/unit/test_ci_infra_retry.py",
     "tests/llm/*.py=tests/unit/test_learn.py",
     "tests/llm/*.py=tests/unit/test_learn_digest.py",
     "tests/llm/gh_stand_in.py=tests/unit/test_gh_stand_in.py",

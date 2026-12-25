@@ -33,6 +33,12 @@ changes. It ends with one last line, as soon as one of these happens:
   merge-queue run whose every failed job never got a runner is named the same way, with the merge to propose
   again (a re-queue, never a re-run). Anything else, a run that cannot be read, or a check that names no run,
   keeps the line it had.
+
+  A failed job that passed after all is no failure: one no runner picked up whose second try in the same run
+  passed (ci_infra.made_up_for; this repository's CI has them) counts as passed once its run has ended, and
+  the ready line names it. Any other failure beside it is judged as it is, a job that ran and failed above
+  all. A merge-queue run whose second try passed merges the PR, so only one that left the queue all the
+  same is an infrastructure drop, as for queue-watch.
 - **time limit** (exit 4): <for> seconds passed (7200, the most).
 
 Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. `autoMergeRequest` is
@@ -59,7 +65,7 @@ import re
 import sys
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -100,16 +106,18 @@ class Checks:
     none: bool = False  # no check listed at all (yet)
     runs: tuple[int, ...] = ()  # the workflow runs of the failed checks, each once
     unrun: bool = False  # a failed check names no workflow run (a commit status, another app's check)
+    retried: tuple[str, ...] = ()  # checks that failed only in a job whose second try passed
 
 
 @dataclass(frozen=True)
 class Infra:
     """What the jobs of a failed check's run say (lib/ci_infra.py, as the guard reads them): its verdict, and
-    whether the run has ended (a re-run waits for that)."""
+    whether the run has ended (a re-run waits for that); and its jobs whose second try passed."""
 
     run: int
     verdict: ci_infra.Verdict
     finished: bool
+    made_up: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -164,16 +172,34 @@ def rollup_of(data: Any) -> list[dict[str, Any]]:
     return [e for e in rollup or [] if isinstance(e, dict)]
 
 
-def checks_of(data: Any) -> Checks:
-    """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state), of
-    each workflow's newest run only."""
-    entries = current(rollup_of(data))
+def checks_of(entries: list[dict[str, Any]]) -> Checks:
+    """What the checks <entries> of a `statusCheckRollup` say: check runs (status, conclusion) and commit
+    statuses (state)."""
     results = [(check_name(e), check_result(e)) for e in entries]
     failed = tuple(name for name, result in results if result in FAILED)
     pending = any(result not in PASSED | FAILED for _, result in results)
     passed = bool(results) and not failed and not pending
     runs = [run_of(e) for e in entries if check_result(e) in FAILED]
     return Checks(passed, failed, none=not results, runs=run_ids(runs), unrun=None in runs)
+
+
+def without_retried(entries: list[dict[str, Any]], infra: list[Infra]) -> Checks:
+    """The checks <entries>, those that failed in a job whose second try passed (<infra>, their runs) counted
+    as passed. While such a run still goes, not every check has passed: more of its jobs may follow."""
+    made_up = {(found.run, name) for found in infra for name in found.made_up}
+
+    def retried(entry: dict[str, Any]) -> bool:
+        run = run_of(entry)
+        return check_result(entry) in FAILED and run is not None and (run[1], check_name(entry)) in made_up
+
+    checks = checks_of([e for e in entries if not retried(e)])
+    going = any(found.made_up and not found.finished for found in infra)
+    return replace(
+        checks,
+        passed=checks.passed and not going,
+        none=False,
+        retried=tuple(check_name(e) for e in entries if retried(e)),
+    )
 
 
 def read_pr_checks(url: str, runner: queue_watch.Runner = queue_watch.run_gh) -> no_ci.PrChecks:
@@ -264,7 +290,7 @@ def no_checks_seen(pr: queue_watch.PullRequest, waited: timedelta) -> Seen:
 
 
 def infra_seen(checks: Checks, infra: list[Infra], repo: str) -> Seen | None:
-    """Failed checks that every one failed for infrastructure (no runner picked their jobs up; <infra>, one
+    """Failed <checks> that every one failed for infrastructure (no runner picked their jobs up; <infra>, one
     for each of their runs): nothing in the change to fix, and a re-run of each run's failed jobs covers them,
     once the run has ended. None when one failed otherwise, names no run, or its run could not be read."""
     if checks.unrun or not infra or any(found.verdict.kind != ci_infra.INFRA for found in infra):
@@ -290,23 +316,22 @@ def ready_seen(
     pr: queue_watch.PullRequest,
     checks: Checks,
     waited: timedelta = no_ci.NO_CHECKS_GRACE,
-    infra: Callable[[], Seen | None] = lambda: None,
+    infra: Seen | None = None,
 ) -> Seen:
     """An open, conflict-free PR waited on to turn ready, the wait <waited> old: mergeable with every check
-    passed (no_checks_seen when none is listed). <infra> says what failed checks are when they failed for
-    infrastructure (`infra_seen`), read only once a check failed."""
+    passed (no_checks_seen when none is listed). <infra> is what failed checks are when they failed for
+    infrastructure (`infra_seen`)."""
     if checks.none:
         return no_checks_seen(pr, waited)
     if checks.failed:
-        found = infra()
-        if found is not None:
-            return found
-        return Seen(f"checks failed: {', '.join(checks.failed)}: its window fixes them", action=True)
+        window = f"checks failed: {', '.join(checks.failed)}: its window fixes them"
+        return infra or Seen(window, action=True)
     if not checks.passed:
         return Seen("checks running")
     if pr.mergeable != "MERGEABLE":
         return Seen(f"checks passed; GitHub has not said it is mergeable yet ({pr.mergeable or 'unknown'})")
-    return Seen("ready: mergeable, every check passed", goal=True)
+    second = f" ({', '.join(checks.retried)} on a second try)" if checks.retried else ""
+    return Seen(f"ready: mergeable, every check passed{second}", goal=True)
 
 
 # ---- reading GitHub ----------------------------------------------------------------------------
@@ -343,29 +368,29 @@ class Reader:
         started = min(queue_watch.parse_time(r.created_at) for r in group)
         return group if started > self.start or group[0].branch in self.running else []
 
-    def checks(self, url: str) -> Checks:
+    def ready(self, url: str, pr: queue_watch.PullRequest) -> Seen:
+        """`ready_seen` for the PR at <url>. Only when a check failed are the failed checks' runs read, as the
+        guard reads a run it may re-run (queue_watch.read_rerun_facts); when one cannot be read, every failure
+        stands as it is."""
         args = ["pr", "view", url, "--json", CHECK_FIELDS]
-        return checks_of(queue_watch.parsed(self.runner(args, queue_watch.SECONDS_PER_CALL)))
-
-    def infra(self, url: str, checks: Checks) -> Seen | None:
-        """`infra_seen` over the failed checks' runs, read as the guard reads a run it may re-run
-        (queue_watch.read_rerun_facts); None when one cannot be read."""
-        repo = queue_watch.repository(url)
-        try:
-            found = [self.run_infra(repo, run) for run in checks.runs]
-        except queue_watch.QueueWatchError:
-            return None
-        return infra_seen(checks, found, repo)
+        entries = current(rollup_of(queue_watch.parsed(self.runner(args, queue_watch.SECONDS_PER_CALL))))
+        checks, infra = checks_of(entries), None
+        if checks.failed:
+            repo = queue_watch.repository(url)
+            with contextlib.suppress(queue_watch.QueueWatchError):
+                found = [self.run_infra(repo, run) for run in checks.runs]
+                checks = without_retried(entries, found)
+                infra = infra_seen(checks, [i for i in found if i.run in checks.runs], repo)
+        return ready_seen(pr, checks, self.now() - self.start, infra)
 
     def run_infra(self, repo: str, run: int) -> Infra:
         """Run <run>'s verdict; while it still runs, what its jobs that ended without passing say so far."""
         facts = queue_watch.read_rerun_facts(repo, str(run), self.runner)
         if facts.status == "completed":
-            return Infra(run, facts.verdict, finished=True)
-        jobs = queue_watch.read_jobs(repo, str(run), self.runner)
-        ended = [job for job in jobs if job.conclusion and job.conclusion not in ci_infra.PASSED]
-        verdict = ci_infra.failed_verdict(ended) if ended else ci_infra.Verdict(ci_infra.UNKNOWN, "running")
-        return Infra(run, verdict, finished=False)
+            return Infra(run, facts.verdict, finished=True, made_up=facts.made_up)
+        ended = [job for job in queue_watch.read_jobs(repo, str(run), self.runner) if job.conclusion]
+        verdict = ci_infra.jobs_verdict(ended) or ci_infra.Verdict(ci_infra.UNKNOWN, "running")
+        return Infra(run, verdict, finished=False, made_up=ci_infra.made_up_for(ended))
 
     def seen(self, url: str) -> Seen:
         pr = queue_watch.read_pr(url, self.runner)
@@ -373,8 +398,7 @@ class Reader:
         if ended is not None:
             return ended
         if self.goal == READY:
-            checks = self.checks(url)
-            return ready_seen(pr, checks, self.now() - self.start, lambda: self.infra(url, checks))
+            return self.ready(url, pr)
         entry = queue_watch.read_entry(url, self.runner)
         runs = queue_watch.read_runs(queue_watch.repository(url), self.since, self.runner)
         group = self.group(runs, pr, entry)
@@ -389,7 +413,7 @@ class Reader:
             verdicts = [queue_watch.run_verdict(repo, run, self.runner) for run in failed]
         except queue_watch.QueueWatchError:
             return None
-        if verdicts and all(v.kind == ci_infra.INFRA for v in verdicts):
+        if verdicts and all(v.kind in ci_infra.NO_FAULT for v in verdicts):
             return "; ".join(v.why for v in verdicts)
         return None
 

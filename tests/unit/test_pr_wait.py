@@ -559,6 +559,83 @@ class InfraTest(unittest.TestCase):
         )
         self.assertEqual(lines[-1], f"action: {URL}: checks failed: clean-mac, test: its window fixes them")
 
+    LOST = job("app (macOS)", "cancelled", started=False)
+    AGAIN = job("app (macOS), again", "success")
+
+    def second_try(self, *more: tuple[str, str]) -> tuple[int, str]:
+        """The wait's end for run 7, whose app (macOS) got no runner and passed on its second try, with <more>
+        jobs (name, conclusion)."""
+        listed = [("app (macOS)", "cancelled"), ("app (macOS), again", "success"), ("app", "success"), *more]
+        jobs = [self.LOST, self.AGAIN, job("app", "success"), *(job(*m) for m in more)]
+        code, lines = self.ready([check(n, 7, c.upper()) for n, c in listed], run_api(7, jobs))
+        return code, "\n".join(lines)
+
+    def test_a_job_whose_second_try_passed_counts_as_passed(self) -> None:
+        code, lines = self.second_try()
+        self.assertEqual(code, pr_wait.DONE, lines)
+        self.assertIn(f"{URL}: ready: mergeable, every check passed (app (macOS) on a second try)", lines)
+
+    def test_a_real_failure_beside_a_passed_second_try_is_still_the_windows(self) -> None:
+        code, lines = self.second_try(("test", "failure"))
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertTrue(lines.endswith(f"action: {URL}: checks failed: test: its window fixes them"), lines)
+
+    def test_a_job_that_ran_and_failed_is_not_made_up_for_by_a_second_try(self) -> None:
+        jobs = [job("app (macOS)", "failure"), self.AGAIN]
+        checks = [check("app (macOS)", 7, "FAILURE"), check("app (macOS), again", 7, "SUCCESS")]
+        code, lines = self.ready(checks, run_api(7, jobs))
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertTrue(lines[-1].endswith("checks failed: app (macOS): its window fixes them"), lines)
+
+    def test_a_second_try_that_failed_is_the_windows(self) -> None:
+        jobs = [self.LOST, job("app (macOS), again", "failure")]
+        checks = [check("app (macOS)", 7, "CANCELLED"), check("app (macOS), again", 7, "FAILURE")]
+        code, lines = self.ready(checks, run_api(7, jobs))
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertTrue(lines[-1].endswith("its window fixes them"), lines)
+
+    def test_another_runs_lost_job_beside_a_passed_second_try_is_still_re_run(self) -> None:
+        api = {
+            **run_api(7, [self.LOST, self.AGAIN]),
+            **run_api(9, [job("clean-mac", "cancelled", started=False)]),
+        }
+        checks = [
+            check("app (macOS)", 7, "CANCELLED", "CI"),
+            check("app (macOS), again", 7, "SUCCESS", "CI"),
+            check("clean-mac", 9, "CANCELLED", "Install"),
+        ]
+        code, lines = self.ready(checks, api)
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("checks failed: clean-mac: infrastructure", lines[-1])
+        self.assertIn("`gh run rerun 9 --failed --repo acme/exporter`", lines[-1])
+        self.assertNotIn("rerun 7", lines[-1])
+
+    def test_a_run_that_goes_on_after_its_second_try_passed_is_waited_for(self) -> None:
+        checks = [check("app (macOS)", 7, "CANCELLED"), check("app (macOS), again", 7, "SUCCESS")]
+        going = run_api(7, [self.LOST, self.AGAIN, job("app", None)], conclusion=None)
+        ended = run_api(7, [self.LOST, self.AGAIN, job("app", "success")])
+        code, lines = self.ready(checks, going, {"prs": {102: pr()}, "checks": {102: checks}, "api": ended})
+        self.assertEqual(code, pr_wait.DONE, lines)
+        self.assertIn("checks running", lines[0])
+
+    def test_a_merge_queue_run_whose_second_try_passed_is_waited_on_while_queued(self) -> None:
+        """It merges the PR some seconds after it ended; a PR that left the queue instead goes again."""
+        path = "repos/acme/exporter/actions/runs/1/jobs?filter=latest&per_page=100"
+        added = (START + timedelta(seconds=30)).isoformat()
+        going = {"prs": {102: pr()}, "runs": [group_run(102, 1, status="in_progress")]}
+        ended = {
+            "prs": {102: pr()},
+            "runs": [group_run(102, 1, conclusion="failure")],
+            "api": {path: {"jobs": [self.LOST, self.AGAIN]}},
+        }
+        queued = {"entries": {102: entry(added, queued=True)}}
+        code, lines, _ = wait([going | queued, ended | queued, {"prs": {102: pr(state="MERGED")}}], URL)
+        self.assertEqual(code, pr_wait.DONE, lines)
+        code, lines, _ = wait([going | queued, ended | {"entries": {102: entry(added)}}], URL)
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("no runner picked up app (macOS) at first, though the second try passed", lines[-1])
+        self.assertIn("propose the same merge again", lines[-1])
+
     def test_a_merge_queue_run_no_runner_picked_up_is_proposed_again_never_re_run(self) -> None:
         api = {
             "repos/acme/exporter/actions/runs/1/jobs?filter=latest&per_page=100": {

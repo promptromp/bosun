@@ -503,6 +503,18 @@ repository's merge queue that was every infrastructure failure of the week it wa
 `cancelled` (a person, or a newer push) or has no jobs is unknown. A re-run is for infrastructure only. A flaky test is not infrastructure to the code: whether a failure was flaky
 is a judgment, so the PR's window re-checks it and reports, and the re-queue after that follows the rules below.
 
+**A second try that passed** (2026-12-25). This repository's CI runs a job that never got a runner once more
+in the same run, as `<name>, again`, and its required checks pass when that one did, but GitHub still ends the
+run `failure` with the first job `cancelled`. Such a job (never started, and a job of its name with `, again`
+in the same attempt that ended `success`) counts as passed: `bosun pr-wait` calls the PR ready and names it,
+and the guard refuses the re-run, since there is nothing to run again. GitHub merges a PR from the queue on
+such a run, some seconds after it ends, and shows it as queued until then, so `bosun queue-watch` and pr-wait
+wait for it; one that is open and out of the queue all the same (the queue's time limit) is an infrastructure
+drop, to be queued again. It is no more than that: a job that ran and failed stays a failure whatever a second
+try says, a second try that ran and failed is one too, one that was lost as well leaves infrastructure, and
+any other failure in the run is judged as it was. The rule reads the jobs and not which checks the ruleset
+requires, because a check that is not required (`clean-mac`, `sandbox`) can fail for a real reason too.
+
 **`ci-infra-retry`**, a standing class (off unless `BOSUN_STANDING_CLASSES` names it), covers two calls:
 
 - **A re-queue** (`approvals.standing_requeue`): the exact merge command of a pending proposal on my open, ready

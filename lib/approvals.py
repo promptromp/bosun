@@ -1774,8 +1774,15 @@ def run_problem(ci: ci_infra.RunFacts, standing: Standing, moment: datetime) -> 
         return f"run {run} has not finished"
     if too_old(ci.created_at, moment, standing.infra_hours):
         return f"run {run} started at {ci.created_at}, more than {standing.infra_hours} hours ago"
-    if ci.verdict.kind != ci_infra.INFRA:
-        return f"run {run} did not fail for infrastructure ({ci.verdict.why}): that goes to you"
+    return verdict_problem(run, ci.verdict)
+
+
+def verdict_problem(run: str, verdict: ci_infra.Verdict) -> str | None:
+    """Why what <run>'s jobs say of it (<verdict>) is no reason to re-run it on its own, or None."""
+    if verdict.kind == ci_infra.RETRIED:
+        return f"run {run} has nothing to run again ({verdict.why})"
+    if verdict.kind != ci_infra.INFRA:
+        return f"run {run} did not fail for infrastructure ({verdict.why}): that goes to you"
     return None
 
 
