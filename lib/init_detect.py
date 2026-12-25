@@ -9,7 +9,6 @@ the config bosun already has.
 from __future__ import annotations
 
 import configparser
-import json
 import os
 import re
 import shutil
@@ -25,6 +24,7 @@ import agent_state
 import app_release
 import claude_state
 import init_plan
+import sessions_file
 from init_plan import Facts, RepoUse
 
 
@@ -37,7 +37,6 @@ TEMPORARY_FOLDERS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folde
 MAX_FOUND_REPOS = 20
 GITHUB_REMOTE = re.compile(r"github\.com[:/]([^/\s]+)/")
 GITDIR = re.compile(r"gitdir:\s*(.+)")
-YAML_TO_JSON = "require 'yaml'; require 'json'; puts JSON.generate(YAML.safe_load(File.read(ARGV[0])) || {})"
 
 
 def output_of(*command: str) -> str | None:
@@ -186,10 +185,9 @@ def sessions_listed(path: Path) -> tuple[dict[str, Any], ...] | None:
     reads the YAML, as lib/common.sh does: Python has no parser built in."""
     if not path.exists():
         return ()
-    text = output_of("ruby", "-e", YAML_TO_JSON, str(path))
     try:
-        data = json.loads(text) if text is not None else None
-    except json.JSONDecodeError:
+        data = sessions_file.read_yaml(path.read_text()) or {}
+    except (OSError, UnicodeDecodeError, sessions_file.Doubt):
         return None
     listed = (data.get("sessions") or []) if isinstance(data, dict) else None
     if not isinstance(listed, list):
