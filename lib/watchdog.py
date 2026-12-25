@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -52,6 +51,7 @@ import impact_overhead
 import learn
 import ledger
 import lineage
+import log_errors
 import login
 import quit_state
 import signals
@@ -120,6 +120,9 @@ UNALERTED_COMMANDS = ("alert", "watchdog", "learn", "slack-watch")
 # A scheduled learning run that has not started this long after BOSUN_LEARN_AT is missing.
 LEARN_GRACE_MINUTES = 60
 ERROR_CHARS = 200
+# What log_to_file (lib/common.sh) ends a log with that reached its day's cap, looked for in its last bytes.
+LOG_CAPPED = b"this log is capped"
+LOG_TAIL_BYTES = 200
 
 
 class ConfigError(Exception):
@@ -428,6 +431,8 @@ class State:
     # The findings you cleared (`bosun status --clear`, the menu's Clear): key -> when. Kept while a full run
     # still finds them, so one that goes away and comes back shows again. Only a clearable check's (cleared).
     acknowledged: dict[str, str] = field(default_factory=dict)
+    # The errors being logged, or whose stop is not certain yet: digest of the text -> log_errors.Episode.
+    log_errors: dict[str, dict[str, Any]] = field(default_factory=dict)
     logs_acknowledged: str | None = None  # the last clear: the status counts ERROR lines logged after it
 
     @classmethod
@@ -439,18 +444,23 @@ class State:
         except (OSError, json.JSONDecodeError) as exc:
             log(f"unreadable {state_dir / STATE_FILE} ({exc}); starting afresh")
             return cls()
+
+        def kept(name: str) -> dict[str, Any]:
+            return dict(data.get(name) or {})
+
         return cls(
-            alerted=dict(data.get("alerted") or {}),
-            pending=dict(data.get("pending") or {}),
+            alerted=kept("alerted"),
+            pending=kept("pending"),
             logs=data.get("logs"),
             last_run=data.get("last_run"),
             last_alert=data.get("last_alert"),
-            shells=dict(data.get("shells") or {}),
-            limits=dict(data.get("limits") or {}),
-            dialogs=dict(data.get("dialogs") or {}),
+            shells=kept("shells"),
+            limits=kept("limits"),
+            dialogs=kept("dialogs"),
             limit_probe=data.get("limit_probe"),
-            orchestrator_down=dict(data.get("orchestrator_down") or {}),
-            acknowledged=dict(data.get("acknowledged") or {}),
+            orchestrator_down=kept("orchestrator_down"),
+            acknowledged=kept("acknowledged"),
+            log_errors=kept("log_errors"),
             logs_acknowledged=data.get("logs_acknowledged"),
         )
 
@@ -504,6 +514,8 @@ class Finding:
     happened: datetime | None = None
     # What its alert also queues for the orchestrator, once (a `waiting` event about <window>); "": nothing.
     event: str = ""
+    # Good news, sent once like an alert (an error is no longer logged): no problem that shows as one.
+    notice: bool = False
 
 
 @dataclass
@@ -511,6 +523,7 @@ class Result:
     note: str = ""  # what the check saw, for --status
     findings: list[Finding] = field(default_factory=list)
     offsets: dict[str, dict[str, int]] | None = None  # log positions after this scan
+    log_errors: dict[str, dict[str, Any]] | None = None  # the errors followed after this scan (State)
     shells: dict[str, dict[str, int]] | None = None  # the windows' shell episodes after this run
     limits: dict[str, dict[str, Any]] | None = None  # the windows a usage limit stops now
     down: dict[str, str] | None = None  # the orchestrator's outage after this run ({}: running)
@@ -889,6 +902,24 @@ def is_alerting_error(line: str) -> bool:
     return match is not None and match["command"] not in UNALERTED_COMMANDS
 
 
+def is_full(path: Path) -> bool:
+    """Whether <path> reached its day's cap (log_to_file in lib/common.sh): it holds no more errors."""
+    with path.open("rb") as fh:
+        fh.seek(max(0, path.stat().st_size - LOG_TAIL_BYTES))
+        return LOG_CAPPED in fh.read()
+
+
+def new_errors(
+    files: Iterable[Path], marks: Mapping[str, dict[str, int]]
+) -> tuple[list[tuple[str, str]], dict[str, dict[str, int]]]:
+    """The ERROR lines added to <files> since <marks>, each with its log's name, and the new marks."""
+    offsets, found = {}, []
+    for path in files:
+        lines, offsets[str(path)] = read_new_lines(path, marks.get(str(path)))
+        found += [(path.name, line) for line in lines if is_alerting_error(line)]
+    return found, offsets
+
+
 def check_log_errors(ctx: Context) -> Result:
     files = scanned_logs(ctx.config.log_dir)
     if ctx.state.logs is None:
@@ -896,16 +927,16 @@ def check_log_errors(ctx: Context) -> Result:
         return Result(
             f"first scan: {len(files)} log file(s) baselined; only later lines alert", offsets=offsets
         )
-    offsets, found = {}, []
-    for path in files:
-        lines, offsets[str(path)] = read_new_lines(path, ctx.state.logs.get(str(path)))
-        found += [f"{path.name}: {detail(line)}" for line in lines if is_alerting_error(line)]
+    found, offsets = new_errors(files, ctx.state.logs)
+    full = [path.name for path in files if f"{ctx.today}" in path.name and is_full(path)]
+    quiet = log_errors.quiet_after(ctx.config.checkin_minutes)
+    scan = log_errors.after_scan(ctx.state.log_errors, found, ctx.now, quiet, full)
+    findings = [Finding(said.key, said.message) for said in scan.errors]
+    findings += [Finding(said.key, said.message, notice=True) for said in scan.over]
     note = f"no new ERROR lines in {len(files)} log file(s)"
-    if not found:
-        return Result(note, offsets=offsets)
-    digest = hashlib.sha256("\n".join(found).encode()).hexdigest()[:16]
-    message = f"{len(found)} new ERROR line(s) in the bosun logs: {listed(found)}"
-    return Result(note, [Finding(f"log-errors:{digest}", message)], offsets)
+    if scan.episodes:
+        note += f"; {len(scan.episodes)} earlier error(s) not known to be over yet"
+    return Result(note, findings, offsets, log_errors=scan.episodes)
 
 
 def stopped_today(ctx: Context) -> datetime | None:
@@ -1879,7 +1910,9 @@ CHECKS: tuple[Check, ...] = (
     Check(
         "log-errors",
         "error",
-        "new ERROR/FAIL lines in the check-in and launchd logs since the last scan, grouped",
+        "an error in the check-in and launchd logs since the last scan (ERROR/FAIL lines); once per error "
+        f"text, again every {log_errors.REPEAT_AFTER // timedelta(hours=1)} h while it lasts, and a line "
+        "when it stopped",
         check_log_errors,
     ),
     Check(
@@ -2130,14 +2163,20 @@ def consumed(report: Report, check: Check) -> bool:
     )
 
 
+def record_logs(state: State, report: Report, check: Check, result: Result) -> None:
+    """How far the logs were read and the errors followed in them: together, or neither (`consumed`)."""
+    if result.offsets is not None and (state.logs is None or consumed(report, check)):
+        state.logs = result.offsets
+        state.log_errors = result.log_errors or {}
+
+
 def commit(ctx: Context, report: Report, checks: tuple[Check, ...], full_run: bool) -> None:
     """Record what this run alerts, what it is still confirming and how far it read the logs."""
     record_alerts(ctx.state, report, ctx.now)
     record_pending(ctx.state, report, checks, ctx.now)
     rearm(ctx.state, report)
     for check, result in report.results:
-        if result.offsets is not None and (ctx.state.logs is None or consumed(report, check)):
-            ctx.state.logs = result.offsets
+        record_logs(ctx.state, report, check, result)
         if result.shells is not None:
             ctx.state.shells = result.shells
         if result.limits is not None:
@@ -2152,15 +2191,18 @@ def commit(ctx: Context, report: Report, checks: tuple[Check, ...], full_run: bo
 
 
 def compose(verdicts: list[Verdict]) -> str:
-    """One alert for everything a run found, most severe first."""
-    ordered = sorted(verdicts, key=lambda v: SEVERITY_RANK[v.check.severity])
-    if len(ordered) == 1:
-        return ordered[0].finding.message
+    """One alert for everything a run found, most severe first, then the good news."""
+    ordered = sorted(
+        (v for v in verdicts if not v.finding.notice), key=lambda v: SEVERITY_RANK[v.check.severity]
+    )
+    notices = [v.finding.message for v in verdicts if v.finding.notice]
+    if len(ordered) <= 1:
+        return "\n".join([*(v.finding.message for v in ordered), *notices])
     lines = [f"{len(ordered)} problems:"]
     lines += [f"- {v.finding.message}" for v in ordered[:MAX_ALERT_ITEMS]]
     if len(ordered) > MAX_ALERT_ITEMS:
         lines.append(f"- and {len(ordered) - MAX_ALERT_ITEMS} more: bosun watchdog --status")
-    return "\n".join(lines)
+    return "\n".join([*lines, *notices])
 
 
 # Where alerts go: each sink gets the message and the dry-run flag and says whether it delivered.
@@ -2432,6 +2474,7 @@ def status_data(inputs: Inputs, checks: tuple[Check, ...], state: State | None =
                         "acknowledged": hidden(state, check, f),
                     }
                     for f in result.findings
+                    if not f.notice
                 ],
             }
             for check, result in report.results

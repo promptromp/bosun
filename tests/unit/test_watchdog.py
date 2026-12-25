@@ -471,16 +471,53 @@ class LogErrorsTest(WatchdogCase):
         self.assertEqual(self.watch(at(MONDAY, "09:00")), [])
         self.assertIn(str(self.log_dir / self.checkin), self.state()["logs"])
 
-    def test_new_lines_alert_once_grouped(self) -> None:
+    def test_new_errors_alert_once_in_one_message(self) -> None:
         self.watch(at(MONDAY, "09:00"))
         self.append(self.checkin, self.error("one"), f"{MONDAY} 09:01:00 [checkin] fine", self.error("two"))
         self.append("launchd.err", self.error("three", "morning"), self.error("four", "send"))
         sent = self.watch(at(MONDAY, "09:05"))
         self.assertEqual(len(sent), 1)
-        self.assertIn("4 new ERROR line(s)", sent[0])
-        self.assertIn("ERROR: one", sent[0])
-        self.assertIn("(+1 more)", sent[0])
+        self.assertIn("4 problems:", sent[0])
+        self.assertIn(f"- new ERROR line in the bosun logs ({self.checkin}): [checkin] ERROR: one", sent[0])
+        self.assertIn("(launchd.err): [send] ERROR: four", sent[0])
         self.assertEqual(self.runs(at(MONDAY, "09:10"), 3), [])
+
+    def failing(self, start: datetime, runs: int) -> list[str]:
+        """What <runs> runs from <start>, 5 minutes apart, send while each finds the same error again."""
+        sent = []
+        for index in range(runs):
+            now = start + timedelta(minutes=5 * index)
+            self.append(
+                self.checkin, f"{now:%Y-%m-%d %H:%M:%S} [sessions] ERROR: could not read sessions.yml"
+            )
+            sent += self.watch(now)
+        return sent
+
+    def test_an_error_that_lasts_alerts_once_and_says_when_it_stopped(self) -> None:
+        self.watch(at(MONDAY, "09:00"))
+        [alert] = self.failing(at(MONDAY, "09:05"), 6)
+        self.assertIn("[sessions] ERROR: could not read sessions.yml", alert)
+        self.assertEqual(self.runs(at(MONDAY, "09:35"), 24), [])  # twice the check-ins' 60 minutes
+        [over] = self.runs(at(MONDAY, "11:35"), 24)
+        self.assertIn("stopped: this error has not been logged since 2026", over)
+
+    def test_the_line_that_it_stopped_is_no_problem(self) -> None:
+        """Sent once, but never listed among a check's findings (`--status`, the console)."""
+        self.watch(at(MONDAY, "09:00"))
+        self.failing(at(MONDAY, "09:05"), 6)
+        self.runs(at(MONDAY, "09:35"), 24)
+        inputs = self.inputs(at(MONDAY, "11:35"))
+        log_check = watchdog.select_checks("log-errors")
+        self.assertEqual(watchdog.status_data(inputs, log_check)["checks"][0]["findings"], [])
+        self.assertIn("stopped: ", self.watch(at(MONDAY, "11:35"))[0])
+
+    def test_a_log_at_its_days_cap_never_says_that_it_stopped(self) -> None:
+        self.watch(at(MONDAY, "09:00"))
+        self.failing(at(MONDAY, "09:05"), 6)
+        self.append(
+            self.checkin, f"{MONDAY} 09:31:00 this log is capped at 2097152 bytes for today; the rest"
+        )
+        self.assertEqual(self.runs(at(MONDAY, "09:35"), 40), [])
 
     def test_alert_and_watchdog_errors_never_alert(self) -> None:
         self.watch(at(MONDAY, "09:00"))
@@ -553,7 +590,8 @@ class LogErrorsTest(WatchdogCase):
         sent = self.runs(at(MONDAY, "10:10"), 4, facts=gone)
         self.assertEqual(len(sent), 1)
         self.assertIn("tmux session 'main' is not running", sent[0])
-        self.assertIn("2 new ERROR line(s)", sent[0])
+        self.assertIn("ERROR: first", sent[0])
+        self.assertIn("ERROR: second", sent[0])
 
 
 class SessionTest(WatchdogCase):

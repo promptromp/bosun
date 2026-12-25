@@ -114,6 +114,7 @@ impacted_map = [
     "bin/bosun=tests/unit/test_learn_digest.py",
     "bin/bosun=tests/unit/test_migrations.py",
     "bin/bosun=tests/unit/test_preflight.py",
+    "bin/bosun=tests/unit/test_sessions_read.py",
     "bin/bosun=tests/unit/test_shell_functions.py",
     "bin/bosun=tests/unit/test_smoke_selection.py",
     "bin/bosun=tests/unit/test_uninstall_plan.py",

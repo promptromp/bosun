@@ -294,6 +294,12 @@ for eleven hours (learn:2026-12-21/yhdvzd). Now `bosun update` records its start
 (`update-run.json`, `lib/update_run.py`), `bosun context` prints them in every run with the version installed and the
 commits that are not (`lib/installed_version.py`), and the chores read that before they call an update failed.
 
+**Done (2026-12-25): a `sessions.yml` that cannot be read says why, once.** After Homebrew upgraded Ruby, macOS killed
+every `ruby` as it started (its library's code signature was refused) until the Mac restarted 16 hours later: 41,000
+lines "could not read sessions.yml" with no cause, and 19 alerts (learn:2026-12-24/k4zybq). Now the error names the
+cause (`read_sessions` in `lib/common.sh`), the watchdog alerts once per error text, repeats it every 4 hours and
+says when it stopped (`lib/log_errors.py`), and `bosun context` lists it under **Morning setup** until it reads.
+
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
 (learn:2026-12-17/kxjkpk). Now the setup helpers record each step's last outcome (`lib/setup_steps.py`),

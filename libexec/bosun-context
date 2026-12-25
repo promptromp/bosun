@@ -4,7 +4,8 @@
 # Print what the orchestrator needs at the start of a chores run: the time, the version of bosun installed and
 # since when, how the last `bosun update` ended (or that it still runs) and whether the branch has commits that are
 # not installed, what today's morning setup failed at
-# and has not done since (each with its fix and whether that needs the Mac itself), chores config, my GitHub login,
+# and has not done since (each with its fix and whether that needs the Mac itself) and, while sessions.yml cannot be
+# read, why, chores config, my GitHub login,
 # tmux windows with each one's agent and status, the owner/repo -> directory map (limited to
 # BOSUN_REPO_MASK), the open ledger items with pending proposals, the items nobody moved on (Stuck: a delegated
 # one whose report nobody acted on or with no report for BOSUN_WATCHDOG_DELEGATED_HOURS awake hours, and an
@@ -52,9 +53,10 @@ echo "(From what the update itself records, not its log, which can stay empty wh
 python3 "$BOSUN_ROOT/lib/installed_version.py" --state-dir "$BOSUN_STATE_DIR" || echo "(could not read it)"
 echo
 echo "## Morning setup: what today's morning run and setup failed at and has not done since"
-echo "(Each line is pending until it is gone: name it to me in every check-in and morning run, with its fix and whether it needs the Mac itself. A step fixed by hand stays listed until setup checks it again, as its fix says.)"
+echo "(Each line is pending until it is gone: name it to me in every check-in and morning run, with its fix and whether it needs the Mac itself. A step fixed by hand stays listed until setup checks it again, as its fix says. A sessions.yml that bosun cannot read is listed too, with the cause, until it reads.)"
 python3 "$BOSUN_ROOT/lib/morning_setup.py" --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" \
-  --log-dir "$BOSUN_LOG_DIR" --days "$BOSUN_DAYS" --start "$BOSUN_START_TIME" --until "$BOSUN_AWAKE_UNTIL" ||
+  --log-dir "$BOSUN_LOG_DIR" --days "$BOSUN_DAYS" --start "$BOSUN_START_TIME" --until "$BOSUN_AWAKE_UNTIL" \
+  --sessions-file "$BOSUN_SESSIONS_FILE" --sessions-problem "$(sessions_problem)" ||
   echo "(could not read it)"
 echo
 echo "## Chores config"

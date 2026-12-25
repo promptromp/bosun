@@ -57,6 +57,14 @@ class SectionTest(unittest.TestCase):
             ],
         )
 
+    def test_a_sessions_file_that_cannot_be_read_comes_first_with_its_cause(self) -> None:
+        line = morning_setup.sessions_line("/cfg/sessions.yml", "permission denied")
+        lines = morning_setup.section({LOGIN_FAILED.key: LOGIN_FAILED}, None, LOG, TODAY, [line])
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith("- bosun cannot read /cfg/sessions.yml "))
+        self.assertIn(": permission denied | fix: ", lines[0])
+        self.assertIn("'bosun doctor' on the Mac checks it again", lines[0])
+
     def test_a_step_that_succeeded_since_is_gone(self) -> None:
         ok = StepOutcome("aws:acme-dev", OK, "2026-12-17T09:10:00")
         self.assertEqual(morning_setup.section({ok.key: ok}, None, LOG, TODAY), ["(none)"])
