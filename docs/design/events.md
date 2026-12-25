@@ -565,9 +565,8 @@ refused; `bosun delegate --update '<mypr id>'` follows the same link. Review-wat
   '<the same merge command>'` for me;
 - a failed run: read it; the window fixes a real failure or re-checks a flaky one, and once it reports
   green the same merge is proposed again;
-- a failed run in which every job that never got a runner passed on its second try, and nothing else failed:
-  no drop, though GitHub ends the run `failure` (`docs/design/approvals.md`, section 7);
-- a failed run whose failed jobs never got a runner (infrastructure, `lib/ci_infra.py`): nothing to fix,
+- a failed run whose failed jobs never got a runner (infrastructure, `lib/ci_infra.py`), or passed on their
+  second try though the PR left the queue (`docs/design/approvals.md`, section 7): nothing to fix,
   the same merge proposed again at once (with the standing class `ci-infra-retry`, no new yes). When the
   PR's head is still the commit its window reported CI green on, the line says so (the drop records it as
   `green_head`) and that the window gets no update: its report still makes the PR ready, which a hand-over

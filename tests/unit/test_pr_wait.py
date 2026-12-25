@@ -618,21 +618,23 @@ class InfraTest(unittest.TestCase):
         self.assertEqual(code, pr_wait.DONE, lines)
         self.assertIn("checks running", lines[0])
 
-    def test_a_merge_queue_run_whose_second_try_passed_is_waited_on(self) -> None:
+    def test_a_merge_queue_run_whose_second_try_passed_is_waited_on_while_queued(self) -> None:
+        """It merges the PR some seconds after it ended; a PR that left the queue instead goes again."""
         path = "repos/acme/exporter/actions/runs/1/jobs?filter=latest&per_page=100"
-        merged = pr(state="MERGED")
-        ran: list[dict[str, Any]] = [
-            {"prs": {102: pr()}, "runs": [group_run(102, 1, status="in_progress")]},
-            {
-                "prs": {102: pr()},
-                "runs": [group_run(102, 1, conclusion="failure")],
-                "api": {path: {"jobs": [self.LOST, self.AGAIN]}},
-            },
-            {"prs": {102: merged}, "runs": []},
-        ]
-        code, lines, _ = wait(ran, URL)
+        added = (START + timedelta(seconds=30)).isoformat()
+        going = {"prs": {102: pr()}, "runs": [group_run(102, 1, status="in_progress")]}
+        ended = {
+            "prs": {102: pr()},
+            "runs": [group_run(102, 1, conclusion="failure")],
+            "api": {path: {"jobs": [self.LOST, self.AGAIN]}},
+        }
+        queued = {"entries": {102: entry(added, queued=True)}}
+        code, lines, _ = wait([going | queued, ended | queued, {"prs": {102: pr(state="MERGED")}}], URL)
         self.assertEqual(code, pr_wait.DONE, lines)
-        self.assertIn("its merge-queue run passed, a job on its second try", "\n".join(lines))
+        code, lines, _ = wait([going | queued, ended | {"entries": {102: entry(added)}}], URL)
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("no runner picked up app (macOS) at first, though the second try passed", lines[-1])
+        self.assertIn("propose the same merge again", lines[-1])
 
     def test_a_merge_queue_run_no_runner_picked_up_is_proposed_again_never_re_run(self) -> None:
         api = {

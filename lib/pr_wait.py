@@ -37,7 +37,8 @@ changes. It ends with one last line, as soon as one of these happens:
   A failed job that passed after all is no failure: one no runner picked up whose second try in the same run
   passed (ci_infra.made_up_for; this repository's CI has them) counts as passed once its run has ended, and
   the ready line names it. Any other failure beside it is judged as it is, a job that ran and failed above
-  all. A merge-queue run with no other failure is no failed run either.
+  all. A merge-queue run whose second try passed merges the PR, so only one that left the queue all the
+  same is an infrastructure drop, as for queue-watch.
 - **time limit** (exit 4): <for> seconds passed (7200, the most).
 
 Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. `autoMergeRequest` is
@@ -244,14 +245,14 @@ def merge_seen(
     pr: queue_watch.PullRequest,
     group: list[queue_watch.Run],
     queued: bool = False,
-    failed: Callable[[], Seen | None] = lambda: None,
+    infra: Callable[[], str | None] = lambda: None,
 ) -> Seen:
     """An open, conflict-free PR waited on to merge, by queue_watch's verdict over its current entry's merge
-    group; one GitHub says is in the queue now is waited on, whatever an earlier run did. <failed> says what a
-    group with a failed run means, None when none failed after all (read only once one ended so)."""
+    group; one GitHub says is in the queue now is waited on, whatever an earlier run did. <infra> says why the
+    group's failed runs failed when every one failed for infrastructure (read only once one failed)."""
     found = None if queued else queue_watch.verdict(pr, group)
     if found and found[0] == queue_watch.FAILED_RUN:
-        return failed() or Seen("its merge-queue run passed, a job on its second try; not merged yet")
+        return failed_run_seen(found[1], infra())
     if any(r.status != "completed" for r in group):
         return Seen(f"in the merge queue ({group[0].url})")
     if queued:
@@ -261,7 +262,7 @@ def merge_seen(
     return Seen("open; no merge-queue run seen yet")
 
 
-def failed_run_seen(url: str, infra: str) -> Seen:
+def failed_run_seen(url: str, infra: str | None) -> Seen:
     """A failed merge-queue run (<url>): infrastructure when <infra> says why, else perhaps the change."""
     if infra:
         return Seen(
@@ -401,17 +402,20 @@ class Reader:
         entry = queue_watch.read_entry(url, self.runner)
         runs = queue_watch.read_runs(queue_watch.repository(url), self.since, self.runner)
         group = self.group(runs, pr, entry)
-        return merge_seen(pr, group, entry.queued, lambda: self.failed_group(url, group))
+        return merge_seen(pr, group, entry.queued, lambda: self.group_infra(url, group))
 
-    def failed_group(self, url: str, group: list[queue_watch.Run]) -> Seen | None:
-        """What a merge group with a failed run means, its runs read as bosun queue-watch reads them; None
-        when none failed after all (queue_watch.failed_runs)."""
+    def group_infra(self, url: str, group: list[queue_watch.Run]) -> str | None:
+        """Why every failed run of a merge group failed for infrastructure, as bosun queue-watch reads it;
+        None when one did not, or could not be read."""
+        repo = queue_watch.repository(url)
+        failed = [run for run in group if run.conclusion in queue_watch.FAILED_CONCLUSIONS]
         try:
-            failed = queue_watch.failed_runs(queue_watch.repository(url), group, self.runner)
+            verdicts = [queue_watch.run_verdict(repo, run, self.runner) for run in failed]
         except queue_watch.QueueWatchError:
-            first = next(run for run in group if run.conclusion in queue_watch.FAILED_CONCLUSIONS)
-            return failed_run_seen(first.url, "")
-        return failed_run_seen(failed[0][0].url, queue_watch.infra_why(failed)) if failed else None
+            return None
+        if verdicts and all(v.kind in ci_infra.NO_FAULT for v in verdicts):
+            return "; ".join(v.why for v in verdicts)
+        return None
 
 
 # ---- the wait ----------------------------------------------------------------------------------

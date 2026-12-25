@@ -93,7 +93,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(ci_infra.made_up_for(found), ("smoke (macos)",))
         verdict = ci_infra.classify("failure", found)
         self.assertEqual(verdict.kind, ci_infra.RETRIED)
-        self.assertIn("no runner picked up smoke (macos) at first, and the second try passed", verdict.why)
+        self.assertIn("no runner picked up smoke (macos) at first, though the second try passed", verdict.why)
 
     def test_only_a_second_try_that_passed_makes_up_for_it(self) -> None:
         for again, kind in (

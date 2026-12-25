@@ -326,8 +326,8 @@ queue"); Swift's CodeQL scan no longer runs on every push to main, and Install s
 queue's check timeout went from 60 to 90 minutes (the owner's choice), room for a lost job's second try; groups
 built at once stay 5. Seen live on 2026-12-14: a lost smoke shard passed on its second try; with no macOS
 runner for over an hour the second tries of `app` and `phone` were lost too and their checks failed, as before.
-Since 2026-12-25 `bosun pr-wait`, `bosun queue-watch` and the guard count a lost job whose second try passed as
-passed (`lib/ci_infra.py`). Open: a second try on another pool (Intel macOS) when arm64 has none, not yet probed.
+Since 2026-12-25 `bosun pr-wait` and the guard count a lost job whose second try passed as passed, and
+`bosun queue-watch` calls it no fault of the change (`lib/ci_infra.py`). Open: a second try on another pool (Intel macOS) when arm64 has none, not yet probed.
 
 **Done, temporary (2026-12-16): no macOS suite on pull requests or in the merge queue.** Merge groups still waited
 hours for macOS runners, so the smoke shards now run only nightly and by hand, `smoke` is not a required check, and

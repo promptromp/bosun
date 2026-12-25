@@ -29,6 +29,7 @@ INFRA = "infrastructure"
 REAL = "real"
 UNKNOWN = "unknown"
 RETRIED = "retried"  # every job that did not pass never started and passed on its second try
+NO_FAULT = (INFRA, RETRIED)  # nothing in the change to fix
 SECOND_TRY = ", again"  # what the name of a job's second try ends in (.github/workflows/ci.yml)
 PASSED = ("success", "skipped", "neutral")
 NEVER_STARTED = ("cancelled", "timed_out")  # how a job no runner acquired ends
@@ -110,9 +111,7 @@ def jobs_verdict(jobs: list[Job]) -> Verdict | None:
     if not failed:
         return None
     names = ", ".join(made_up)
-    return Verdict(
-        RETRIED, f"no runner picked up {names} at first, and the second try passed: it is no failure"
-    )
+    return Verdict(RETRIED, f"no runner picked up {names} at first, though the second try passed")
 
 
 def made_up_for(jobs: list[Job]) -> tuple[str, ...]:
