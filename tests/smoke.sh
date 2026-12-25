@@ -7580,8 +7580,8 @@ FAKE
   check "a window has no person at an editor or a pager, in git and in gh" bash -c '
     env=$1
     for pair in GIT_EDITOR=false GIT_PAGER=cat GH_EDITOR=false GH_PAGER=cat GH_PROMPT_DISABLED=1; do grep -qx "$pair" "$env" || exit 1; done' _ "$WORK/agy-run.env"
-  check "a launch forgets what the last run left in the status file, and records its version and folder" bash -c '
-    jq -e --arg dir "$2" ". == {version: \"1.5.5\", lastSaid: \"hello\", folder: \$dir}" "$1" >/dev/null' _ "$BOSUN_STATE_DIR/agy/agyw.json" "$(cd "$AGY_REPO" && pwd)"
+  check "a launch forgets what the last run left in the status file, and records its version, its folder and the log file agy was given" bash -c '
+    jq -e --arg dir "$2" --arg log "$3" ". == {version: \"1.5.5\", lastSaid: \"hello\", folder: \$dir, log: \$log}" "$1" >/dev/null' _ "$BOSUN_STATE_DIR/agy/agyw.json" "$(cd "$AGY_REPO" && pwd)" "$(agy_flag --log-file)"
   check "the first launch on agy sets up bosun's plugin" test -f "$HOME/.gemini/config/plugins/bosun/plugin.json"
 
   CONV_DIR="$HOME/.gemini/antigravity-cli/conversations"
