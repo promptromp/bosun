@@ -22,11 +22,13 @@ read from what it leaves, and from the PR's place in the queue, which its issue 
 - or else, with auto-merge off (on: it waits for its checks), that group failed (a run's conclusion is
   a failure, a timeout or a startup failure): **failed run**; or **infrastructure** when every failed run's
   latest attempt failed only in jobs no runner picked up (lib/ci_infra.py: no runner, no step), read with
-  `gh api` (the run's jobs). An infrastructure drop also says whether the PR is still green: its head is the
-  commit its window's CI-green report was on (the latest report after its last hand-over says green with
-  nothing open, approvals.pr_ready, and a CI run on the head's branch was created for that commit before the
-  report: it was pushed by then, and has not moved since). The report records no commit, so the push is read
-  from GitHub (`gh api`, the head's workflow runs); when it cannot be told, the drop is recorded without it.
+  `gh api` (the run's jobs). A run whose every such job passed on its second try in the same run did not
+  fail, though GitHub ends it `failure`: it is no drop. An infrastructure drop also says whether the PR is
+  still green: its head is the commit its window's CI-green report was on (the latest report after its last
+  hand-over says green with nothing open, approvals.pr_ready, and a CI run on the head's branch was created
+  for that commit before the report: it was pushed by then, and has not moved since). The report records no
+  commit, so the push is read from GitHub (`gh api`, the head's workflow runs); when it cannot be told, the
+  drop is recorded without it.
 
 Anything else is no verdict: UNKNOWN (GitHub has not computed it yet) is read again next time, a
 cancelled group alone says nothing. Watched: every open my-pr item with a merge run (the orchestrator
@@ -361,6 +363,20 @@ def run_verdict(repo: str, run: Run, runner: Runner) -> ci_infra.Verdict:
     return ci_infra.classify(run.conclusion, read_jobs(repo, run_id(run.url), runner))
 
 
+def failed_runs(repo: str, group: list[Run], runner: Runner) -> list[tuple[Run, ci_infra.Verdict]]:
+    """The runs of a merge <group> that failed, each with what its jobs say; not one that only had to give a
+    job no runner picked up a second try, which passed (GitHub ends that one `failure` too)."""
+    ended = [(run, run_verdict(repo, run, runner)) for run in group if run.conclusion in FAILED_CONCLUSIONS]
+    return [(run, found) for run, found in ended if found.kind != ci_infra.RETRIED]
+
+
+def infra_why(failed: list[tuple[Run, ci_infra.Verdict]]) -> str:
+    """Why every one of the <failed> runs failed for infrastructure; "" when one did not."""
+    if any(found.kind != ci_infra.INFRA for _, found in failed):
+        return ""
+    return "; ".join(found.why for _, found in failed)
+
+
 def read_rerun_facts(repo: str, run: str, runner: Runner = run_gh) -> ci_infra.RunFacts:
     """What the guard needs to judge `gh run rerun <run> --failed --repo <repo>`: the run, its latest
     attempt's jobs, and the PR it ran for as it is now."""
@@ -380,6 +396,7 @@ def read_rerun_facts(repo: str, run: str, runner: Runner = run_gh) -> ci_infra.R
         pr_state=field_text(pr, "state"),
         pr_head=field_text(pr.get("head") or {}, "sha"),
         verdict=ci_infra.classify(field_text(data, "conclusion"), jobs),
+        made_up=ci_infra.made_up_for(jobs),
     )
 
 
@@ -550,10 +567,11 @@ class Reader:
         drop = Drop(w, found[0], found[1], pr.base, pr.auto_merge)
         return self.classified(drop, group, pr) if drop.cause == FAILED_RUN else drop
 
-    def classified(self, drop: Drop, group: list[Run], pr: PullRequest) -> Drop:
-        """A failed run's <drop> as infrastructure (infra), and then whether the PR is still green (green)."""
-        drop = self.infra(drop, group)
-        return self.green(drop, pr) if drop.cause == INFRA else drop
+    def classified(self, drop: Drop, group: list[Run], pr: PullRequest) -> Drop | None:
+        """A failed run's <drop> as infrastructure (infra), and then whether the PR is still green (green);
+        None when no run of its group failed after all."""
+        found = self.infra(drop, group)
+        return self.green(found, pr) if found and found.cause == INFRA else found
 
     def green(self, drop: Drop, pr: PullRequest) -> Drop:
         """<drop> with the PR's head as green_head when its window's green report is on it: the head was
@@ -568,18 +586,19 @@ class Reader:
             return drop
         return replace(drop, green_head=pr.head) if before else drop
 
-    def infra(self, drop: Drop, group: list[Run]) -> Drop:
-        """<drop> as an INFRA one when every failed run of its group failed for infrastructure; as it was
-        (a failed run, which goes to the window and me) when a run's jobs cannot be read."""
-        repo = repository(drop.watched.url)
-        failed = [r for r in group if r.conclusion in FAILED_CONCLUSIONS]
+    def infra(self, drop: Drop, group: list[Run]) -> Drop | None:
+        """<drop> as an INFRA one when every failed run of its group failed for infrastructure; None when none
+        failed (failed_runs); as it was (a failed run, which goes to the window and me) when a run's jobs
+        cannot be read."""
         try:
-            verdicts = [run_verdict(repo, r, self.runner) for r in failed]
+            failed = failed_runs(repository(drop.watched.url), group, self.runner)
         except QueueWatchError:
             return drop
-        if verdicts and all(v.kind == ci_infra.INFRA for v in verdicts):
-            return replace(drop, cause=INFRA, why="; ".join(v.why for v in verdicts))
-        return drop
+        if not failed:
+            return None
+        drop = replace(drop, run_url=failed[0][0].url)
+        why = infra_why(failed)
+        return replace(drop, cause=INFRA, why=why) if why else drop
 
 
 def find_drops(wanted: list[Watched], runner: Runner) -> tuple[list[Drop], list[str]]:

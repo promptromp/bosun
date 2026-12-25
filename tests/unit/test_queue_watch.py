@@ -411,6 +411,29 @@ class QueueWatchTest(unittest.TestCase):
         self.assertEqual(self.dropped()[0]["cause"], queue_watch.FAILED_RUN)
         self.assertNotIn("why", self.dropped()[0])
 
+    def test_a_queue_run_whose_second_try_passed_is_no_drop(self) -> None:
+        """GitHub ends such a run `failure` though its required checks passed: the PR is about to merge."""
+        again = job("smoke (macos), again", "success")
+        made_up = {"jobs": [*NO_RUNNER["jobs"], again]}
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": made_up}))
+        self.assertEqual(self.dropped(), [])
+        self.watch(
+            FakeGh({PR_URL: pr()}, runs, jobs={"1": {"jobs": [*made_up["jobs"], *TEST_FAILED["jobs"]]}})
+        )
+        self.assertEqual([d["cause"] for d in self.dropped()], [queue_watch.FAILED_RUN])
+
+    def test_a_drop_names_the_run_that_failed_not_the_one_made_up_for(self) -> None:
+        second = "https://github.com/acme/exporter/actions/runs/3"
+        runs = [
+            group_run("2026-01-05T10:05:00Z", "failure"),
+            group_run("2026-01-05T10:05:01Z", "failure", url=second),
+        ]
+        made_up = {"jobs": [*NO_RUNNER["jobs"], job("smoke (macos), again", "success")]}
+        self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": made_up, "3": NO_RUNNER}))
+        [entry] = self.dropped()
+        self.assertEqual((entry["cause"], entry["run"]), (queue_watch.INFRA, second))
+
     def test_unreadable_jobs_leave_a_failed_run(self) -> None:
         """A failed queue run whose jobs gh cannot read is recorded as a failed run, never lost."""
         runs = [group_run("2026-01-05T10:05:00Z", "failure")]

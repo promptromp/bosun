@@ -7,8 +7,10 @@ acme's invoice exporter."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,11 +27,13 @@ from test_approvals import PR, run
 from test_pre_approvals import MERGE, OTHER_URL, PreApprovalTestCase
 
 
+ROOT = Path(__file__).resolve().parents[2]
 CLASSES = "pr-review-traffic pr-housekeeping ci-infra-retry"
 RUN_ID = "8801"
 RERUN = f"gh run rerun {RUN_ID} --failed --repo acme/exporter"
 HEAD = "c0ffee1"
 NOT_ACQUIRED = ci_infra.Job("smoke (macos)", "cancelled", 0, 0)
+AGAIN = ci_infra.Job("smoke (macos), again", "success", 11, 6)  # its second try, in the same run
 
 
 def jobs(*failed: ci_infra.Job) -> list[ci_infra.Job]:
@@ -83,6 +87,55 @@ class ClassifyTest(unittest.TestCase):
         other = ci_infra.Job("lint", "failure", 7, 3)  # not a gather of these shards
         self.assertEqual(ci_infra.classify("failure", jobs(*shards, other)).kind, ci_infra.REAL)
         self.assertEqual(ci_infra.classify("failure", jobs(gather)).kind, ci_infra.REAL)
+
+    def test_a_job_no_runner_picked_up_whose_second_try_passed_is_no_failure(self) -> None:
+        found = jobs(NOT_ACQUIRED, AGAIN)
+        self.assertEqual(ci_infra.made_up_for(found), ("smoke (macos)",))
+        verdict = ci_infra.classify("failure", found)
+        self.assertEqual(verdict.kind, ci_infra.RETRIED)
+        self.assertIn("no runner picked up smoke (macos) at first, and the second try passed", verdict.why)
+
+    def test_only_a_second_try_that_passed_makes_up_for_it(self) -> None:
+        for again, kind in (
+            (replace(AGAIN, conclusion="skipped", runner_id=0, steps=0), ci_infra.INFRA),
+            (replace(AGAIN, conclusion="cancelled", runner_id=0, steps=0), ci_infra.INFRA),  # lost too
+            (replace(AGAIN, conclusion="failure"), ci_infra.REAL),
+            (replace(AGAIN, name="app (macOS), again"), ci_infra.INFRA),  # another job's
+        ):
+            with self.subTest(again=again):
+                self.assertEqual(ci_infra.classify("failure", jobs(NOT_ACQUIRED, again)).kind, kind)
+
+    def test_a_real_failure_stays_one_beside_or_despite_a_second_try(self) -> None:
+        ran = ci_infra.Job("smoke (macos)", "failure", 7, 5)
+        hung = ci_infra.Job("smoke (macos)", "timed_out", 7, 5)
+        for failed in (
+            [ran, AGAIN],
+            [hung, AGAIN],
+            [NOT_ACQUIRED, AGAIN, ci_infra.Job("test", "failure", 9, 5)],
+            [NOT_ACQUIRED, AGAIN, ci_infra.Job("smoke", "failure", 9, 5)],  # the gather, with no lost shard
+        ):
+            with self.subTest(failed=failed):
+                self.assertEqual(ci_infra.classify("failure", jobs(*failed)).kind, ci_infra.REAL)
+
+    def test_a_shard_made_up_for_leaves_the_lost_one(self) -> None:
+        first, second = (ci_infra.Job(f"smoke ({n} of 2)", "cancelled", 0, 0) for n in (1, 2))
+        again = [replace(first, name=f"{first.name}, again"), replace(AGAIN, name=f"{second.name}, again")]
+        verdict = ci_infra.classify(
+            "failure", jobs(first, second, *again, ci_infra.Job("smoke", "failure", 9, 5))
+        )
+        self.assertEqual(verdict.kind, ci_infra.INFRA)
+        self.assertNotIn("2 of 2", verdict.why)
+
+    def test_the_second_tries_in_ci_yml_carry_the_name_it_reads(self) -> None:
+        """Every `<job>-again` of ci.yml is named as its first try, with ci_infra.SECOND_TRY after it."""
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        names = re.findall(r"^    name: (.+)$", ci, re.MULTILINE)
+        shapes = [re.sub(r"\$\{\{.*?\}\}", "N", name) for name in names]  # a shard's number and total
+        again = [shape for shape in shapes if shape.endswith(ci_infra.SECOND_TRY)]
+        self.assertEqual(len(again), len(re.findall(r"^  [a-z-]+-again:$", ci, re.MULTILINE)))
+        self.assertEqual(len(again), 3)
+        for shape in again:
+            self.assertIn(shape.removesuffix(ci_infra.SECOND_TRY), shapes)
 
     def test_what_it_cannot_tell_is_unknown(self) -> None:
         for conclusion, found in [
@@ -299,6 +352,13 @@ class RerunTest(InfraTestCase):
             "only `gh run rerun <run id> --failed --repo", self.rerun(f"gh run rerun {RUN_ID} --failed")
         )
         self.assertNotEqual(self.rerun(BOSUN_STANDING_CLASSES="pr-housekeeping"), "")  # the class off
+
+    def test_a_run_whose_second_try_passed_has_nothing_to_run_again(self) -> None:
+        moment = datetime(2026, 1, 5, 10, 30, tzinfo=UTC)
+        ci = facts(verdict=ci_infra.classify("failure", jobs(NOT_ACQUIRED, AGAIN)))
+        problem = approvals.run_problem(ci, approvals.Standing(infra_hours=24), moment)
+        self.assertIn("nothing to run again", str(problem))
+        self.assertNotIn("goes to you", str(problem))
 
     def test_its_re_runs_per_pr_are_bounded(self) -> None:
         self.assertEqual(self.rerun(), "")
