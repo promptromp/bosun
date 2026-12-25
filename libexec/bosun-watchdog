@@ -16,7 +16,8 @@
 #                    bosun), or a window has waited BOSUN_ALERT_WAITING_MINUTES at any other prompt
 #   agent-exited     a repo window that holds open work has had no agent for 10 min since its last one exited
 #                    (once per exit; it starts nothing, bosun refresh <window> does)
-#   log-errors       new ERROR lines in the check-in and launchd logs (the first run only baselines)
+#   log-errors       an error in the check-in and launchd logs (new ERROR lines; the first run only baselines):
+#                    once per error text, again every 4 h while it is logged, and one line when it stopped
 #   ledger-stuck     a ledger item delegated for BOSUN_WATCHDOG_DELEGATED_HOURS awake hours
 #   long-shell       a background command has kept a Claude window in "shell" (turn over, the
 #                    command still running) for BOSUN_LONG_SHELL_HOURS awake hours

@@ -3759,7 +3759,7 @@ check "send --new dry-run opens nothing" bash -c 'BOSUN_SEND_DRY_RUN=1 "$1" send
 # section a Slack member id, and setup-steps' alert then tried a DM.
 unset BOSUN_WATCHDOG_NOW BOSUN_DAYS BOSUN_ALERT_SLACK_USER
 
-section watchdog "watchdog (pinned clock, fake alert Claude)" needs alerts covers 'libexec/bosun-status,libexec/bosun-stop,libexec/bosun-watchdog,lib/disk_space.py'
+section watchdog "watchdog (pinned clock, fake alert Claude)" needs alerts covers 'libexec/bosun-status,libexec/bosun-stop,libexec/bosun-watchdog,lib/disk_space.py,lib/log_errors.py'
 # The clock and the member id the alerts section had, its own now (that section unsets them at its end).
 export BOSUN_ALERT_SLACK_USER=U0TEST BOSUN_WATCHDOG_NOW="$NOON" BOSUN_DAYS=MTWRFSU
 # A label with no launchd job, so `launchctl print` (read-only) finds nothing.
@@ -3784,7 +3784,7 @@ check "a run alerts" contains "$(WD)" "alert sent as a Slack DM"
 check "... once" test -z "$(BOSUN_WATCHDOG_NOW="$(at_minute 5)" WD)"
 check "the first full run baselined the logs and recorded itself" bash -c 'jq -e ".logs != null and .last_run != null" "$1"' _ "$BOSUN_STATE_DIR/watchdog.json"
 echo "$TODAY 12:07:00 [checkin] ERROR: something broke" >>"$BOSUN_LOG_DIR/checkin-$TODAY.log"
-check "a new ERROR line in a log alerts" contains "$(BOSUN_WATCHDOG_NOW="$(at_minute 10)" WD)" "alert sent as a Slack DM (\$0.02): 1 new ERROR line(s) in the bosun logs: checkin-$TODAY.log: [checkin] ERROR: something broke"
+check "a new ERROR line in a log alerts" contains "$(BOSUN_WATCHDOG_NOW="$(at_minute 10)" WD)" "alert sent as a Slack DM (\$0.02): new ERROR line in the bosun logs (checkin-$TODAY.log): [checkin] ERROR: something broke"
 claude_record "$orch_pid" shell 14400 # a background command since 08:00
 cp "$BOSUN_STATE_DIR/watchdog.json" "$WORK/watchdog-before.json"
 check "a background command keeping a window in shell for 4 awake hours warns" contains "$(WD --dry-run --only long-shell)" "long-shell: alerts now: A background command has kept orch in shell for 4h"
@@ -4064,7 +4064,7 @@ tmux -L "$SOCKET" new-window -d -t "=smoke:" -n extra -c "$REPO_B" "exec /bin/sh
 printf 'sessions: [\n' >"$WORK/broken-sessions.yml"
 start_extra() { env BOSUN_SESSIONS_FILE="$1" BOSUN_LAUNCH_DRY_RUN=0 BOSUN_START_TIMEOUT=30 "$BOSUN" send --start extra; }
 check "--start of a window outside the list stops at a sessions.yml that cannot be read" \
-  fails_with "could not read $WORK/broken-sessions.yml" start_extra "$WORK/broken-sessions.yml"
+  fails_with "could not read $WORK/broken-sessions.yml: YAML error at line 2, column 1: " start_extra "$WORK/broken-sessions.yml"
 check "... and with no sessions.yml at all starts it in its pane's folder" \
   contains "$(start_extra "$WORK/no-sessions.yml" 2>&1)" "Claude is running in smoke:extra"
 check "... (its launch ran there)" test "$(jq -r .dir "$BOSUN_STATE_DIR/launches/smoke/extra.json")" = "$REPO_B"
@@ -5092,7 +5092,7 @@ check "... says so" contains "$out" "dropped $wtp_open: "
 check "... and removes the worktree" bash -c '[ ! -e "$1/delivered" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
 rm "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 
-section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,libexec/bosun-context,lib/setup-helpers.sh,lib/setup_steps.py,lib/morning_setup.py,examples/generic/setup.sh'
+section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,libexec/bosun-context,libexec/bosun-doctor,libexec/bosun-sessions,lib/setup-helpers.sh,lib/setup_steps.py,lib/morning_setup.py,examples/generic/setup.sh'
 SETUP_CFG="$WORK/setup-config"
 mkdir -p "$SETUP_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$SETUP_CFG/"
@@ -5207,6 +5207,19 @@ check "... but a login the browser approves at once does not" bash -c '! grep -q
 ctx="$(BOSUN_CONFIG_DIR="$SSO_CFG" "$BOSUN" context 2>&1)"
 check "... and once a later run logged in, context no longer lists it" bash -c 'grep -q "^## Morning setup" <<<"$1" && ! grep -q "aws profile books-" <<<"$1"' _ "$ctx"
 rm -f "$WORK/aws.corp-login"
+# A ruby that is killed as it starts, as macOS did with one whose library an upgrade had replaced.
+printf '#!/bin/sh\nkill -KILL $$\n' >"$HOME/.local/bin/ruby"
+chmod +x "$HOME/.local/bin/ruby"
+unread="$BOSUN_CONFIG_DIR/sessions.yml"
+killed="$HOME/.local/bin/ruby, which reads it, was killed by signal 9 (KILL, exit 137)"
+check "context still runs to its end while sessions.yml cannot be read" bash -c '"$1" context >"$2" 2>&1' _ "$BOSUN" "$WORK/killed-context.out"
+check "... and lists it under Morning setup with the cause and what checks it" bash -c '
+  sed -n "/^## Morning setup/,/^\$/p" "$1" | grep -F "bosun cannot read $2 " | grep -F ": $3 | fix: " | grep -qF "bosun doctor"' \
+  _ "$WORK/killed-context.out" "$unread" "$killed"
+check "... which says the cause too" contains "$("$BOSUN" doctor 2>&1)" "could not read $unread: $killed"
+check "... as any command that lists the windows does" contains "$("$BOSUN" sessions 2>&1)" "could not read $unread: $killed"
+rm "$HOME/.local/bin/ruby"
+check "once it reads again the line is gone" bash -c '! "$1" context 2>&1 | grep -q "^- bosun cannot read"' _ "$BOSUN"
 LOGIN_CFG="$WORK/login-config"
 mkdir -p "$LOGIN_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$LOGIN_CFG/"

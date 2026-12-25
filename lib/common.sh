@@ -1224,33 +1224,114 @@ reap_session_helpers() {
   done < <(tmux_cmd list-panes -s -t "=$BOSUN_SESSION_NAME" -F '#{window_name}	#{pane_pid}' 2>/dev/null)
 }
 
+# The Ruby around every program that reads sessions.yml (read_sessions): `entries` is its list of windows, and
+# `cannot "<why>"` ends with one line saying why (exit SESSIONS_REFUSED). What Ruby raises becomes such a line too: a
+# backtrace's last line is a frame of it, and differs between Ruby's versions.
+SESSIONS_REFUSED=3
+SESSIONS_RUBY='
+  def cannot(why)
+    STDERR.puts why # not warn, which RUBYOPT=-W0 silences
+    exit '"$SESSIONS_REFUSED"'
+  end
+  begin
+    require "yaml"
+  rescue LoadError => e
+    cannot "ruby cannot load its YAML library: #{e.message.lines.first.to_s.chomp}"
+  end
+  begin
+    entries = (YAML.safe_load(File.read(ARGV[0])) || {}).fetch("sessions", []) || []
+'
+SESSIONS_RUBY_END='
+  rescue Psych::SyntaxError => e
+    cannot "YAML error at line #{e.line}, column #{e.column}: #{[e.problem, e.context].compact.join(" ")}"
+  rescue SystemCallError => e
+    cannot e.message.split(" @ ").first.downcase
+  rescue StandardError => e
+    cannot "it does not read as a list of windows: #{e.message.lines.first.to_s.chomp[0, 200]}"
+  end'
+
+# Runs <program>, Ruby over sessions.yml's `entries` (SESSIONS_RUBY; the arguments are its ARGV[1] on), its stdout as
+# it comes. When it fails, returns 1 with why in sessions_cause (sessions_failure), one line that stays the same
+# while the reason does: the watchdog takes a new text for a new error.
+read_sessions() { # <program> [<argument>...]
+  local program="$1" said status=0
+  shift
+  sessions_cause=""
+  # (The outer 2>/dev/null takes what bash says of a program killed by a signal: its pid, and the whole program.)
+  {
+    said="$(ruby -e "$SESSIONS_RUBY$program$SESSIONS_RUBY_END" "$BOSUN_SESSIONS_FILE" "$@" 2>&1 1>&3 3>&-)" || status=$?
+  } 3>&1 2>/dev/null
+  if [ "$status" = 0 ]; then
+    [ -z "$said" ] || printf '%s\n' "$said" >&2 # a warning
+    return 0
+  fi
+  sessions_cause="$(sessions_failure "$status" "$said")"
+  return 1
+}
+
+# Why ruby did not read sessions.yml, from its <exit status> and what it <said> on stderr: the program's own line
+# (SESSIONS_REFUSED), or that ruby is missing, was killed by a signal or failed, with the last line it said (without
+# a pid in brackets, as the dynamic loader writes it).
+sessions_failure() { # <exit status> <said>
+  local last why ruby
+  last="$(grep -v '^[[:space:]]*$' <<<"$2" | tail -n 1 | sed 's/\[[0-9]*\]//g')"
+  ruby="$(type -P ruby)"
+  case "$1" in
+    "$SESSIONS_REFUSED")
+      printf '%s\n' "$last"
+      return 0
+      ;;
+    127)
+      printf 'ruby, which reads it, is not on the PATH (exit 127)\n'
+      return 0
+      ;;
+  esac
+  why="failed (exit $1)"
+  [ "$1" -le 128 ] || why="was killed by signal $(($1 - 128)) ($(kill -l "$1" 2>/dev/null || echo unknown), exit $1)"
+  printf '%s, which reads it, %s%s\n' "${ruby:-ruby}" "$why" "${last:+: $last}"
+}
+
 # Every window of the session, in order, as "name<TAB>dir<TAB>kind<TAB>model<TAB>effort<TAB>harness": the
 # orchestrator (kind orchestrator, if enabled), one per sessions.yml entry (kind session), and
 # checkin (kind checkin, when the orchestrator and check-ins are on). Model and effort come from
 # the sessions.yml entry or the defaults; "-" means the agent's own default. The one list that
 # start, refresh, launch, morning --dry-run and doctor work from.
 window_specs() {
-  local harness models=() IFS=$' \t\n' # as in agent_bin_env
   [ -f "$BOSUN_SESSIONS_FILE" ] || die "sessions manifest not found: $BOSUN_SESSIONS_FILE"
   need_profiles # once, before the substitutions below
-  for harness in $(known_harnesses); do
-    models+=("$harness=$(harness_default_model "$harness")")
-  done
   if [ -n "$BOSUN_ORCHESTRATOR" ]; then
     printf '%s\t%s\torchestrator\t%s\t%s\t%s\n' "$BOSUN_ORCHESTRATOR" "$BOSUN_ORCHESTRATOR_DIR" \
       "${BOSUN_ORCHESTRATOR_MODEL:--}" "${BOSUN_ORCHESTRATOR_EFFORT:--}" "$ORCHESTRATOR_HARNESS"
   fi
-  ruby -ryaml -e '
+  session_specs || die "could not read $BOSUN_SESSIONS_FILE: $sessions_cause"
+  if checkin_loop_wanted; then
+    printf 'checkin\t%s\tcheckin\t-\t-\t-\n' "$HOME"
+  fi
+}
+
+# window_specs' lines for sessions.yml's own entries; as read_sessions when it cannot be read.
+session_specs() {
+  local harness models=() IFS=$' \t\n' # as in agent_bin_env
+  need_profiles
+  for harness in $(known_harnesses); do
+    models+=("$harness=$(harness_default_model "$harness")")
+  done
+  read_sessions '
     pick = ->(value, default) { value.to_s.empty? ? default : value.to_s }
     default_model = ARGV.drop(3).map { |pair| pair.split("=", 2) }.to_h  # harness=model, as harness_default_model says
-    (YAML.safe_load(File.read(ARGV[0])) || {}).fetch("sessions", []).each do |s|
+    entries.each do |s|
       harness = pick.(s["harness"], ARGV[2])
       puts [s.fetch("name"), File.expand_path(s.fetch("dir")), "session",
             pick.(s["model"], default_model.fetch(harness, "-")), pick.(s["effort"], ARGV[1]), harness].join("\t")
-    end' "$BOSUN_SESSIONS_FILE" "${BOSUN_EFFORT:--}" "$BOSUN_HARNESS" "${models[@]}" ||
-    die "could not read $BOSUN_SESSIONS_FILE"
-  if checkin_loop_wanted; then
-    printf 'checkin\t%s\tcheckin\t-\t-\t-\n' "$HOME"
+    end' "${BOSUN_EFFORT:--}" "$BOSUN_HARNESS" "${models[@]}"
+}
+
+# Why sessions.yml cannot be read now, one line (window_specs would die with it); nothing while it can. Logs nothing.
+sessions_problem() {
+  if [ ! -f "$BOSUN_SESSIONS_FILE" ]; then
+    echo "there is no such file"
+  else
+    session_specs >/dev/null || printf '%s\n' "$sessions_cause"
   fi
 }
 
@@ -1700,17 +1781,19 @@ window_list() { # <name> <key> <orchestrator's> <default key>
     printf '%s\n' "${!4}"
     return 0
   }
-  ruby -ryaml -e '
-    entry = (YAML.safe_load(File.read(ARGV[0])) || {}).fetch("sessions", []).find { |s| s["name"] == ARGV[1] } || {}
+  read_sessions '
+    entry = entries.find { |s| s["name"] == ARGV[1] } || {}
     value = entry.fetch(ARGV[2], ARGV[3])
     names = value.is_a?(Array) ? value : [value]
     unless names.all? { |name| name.is_a?(String) } && !(value.is_a?(Array) && names.any? { |name| name.include?(",") })
-      abort "#{ARGV[0]}: the #{ARGV[2]} of #{ARGV[1]} must be a comma-separated string or a list of names, " \
+      cannot "the #{ARGV[2]} of #{ARGV[1]} must be a comma-separated string or a list of names, " \
         "none holding a comma (it is #{value.inspect}): [] for none, " \
         "or leave the key out for #{ARGV[4]}"
     end
-    puts names.join(", ")' \
-    "$BOSUN_SESSIONS_FILE" "$1" "$2" "${!4}" "$4"
+    puts names.join(", ")' "$1" "$2" "${!4}" "$4" || {
+    printf '%s: %s\n' "$BOSUN_SESSIONS_FILE" "$sessions_cause" >&2
+    return 1
+  }
 }
 
 # Sets connector_settings_json to the Claude Code settings that limit window <name>, launched in this

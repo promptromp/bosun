@@ -3,15 +3,18 @@ since, one line each, with the command that fixes it and whether that needs the 
 docs/configuration.md, "A setup step that failed"). The chores count a line here as pending, so a check-in
 never answers "nothing new" while one shows.
 
-Two sources, each read as it stands now, so that a later success clears a line:
+Three sources, each read as it stands now, so that a later success clears a line:
 
+- sessions.yml, while bosun cannot read it: why, as `bosun context` just found it (sessions_problem in
+  lib/common.sh), since no window starts and nothing that lists them works meanwhile;
 - setup's steps (lib/setup_steps.py): each step whose last outcome is a failure in today's workday
   (awake.workday);
 - the morning run's problems (the last real run in today's morning log, read by the watchdog's own parser):
   the words of its "finished with problems" line but `setup`, whose steps the first source lists. A later
   run that completed leaves nothing.
 
-    morning_setup.py --state-dir D --session S --log-dir L --days MTWRF --start 08:00 --until 20:00
+    morning_setup.py --state-dir D --session S --log-dir L --days MTWRF --start 08:00 --until 20:00 \
+        [--sessions-file F --sessions-problem WHY]
 
 prints the lines, or "(none)"."""
 
@@ -34,6 +37,7 @@ NONE = "(none)"
 SETUP_PROBLEM = "setup"  # the morning's word for a setup that failed: its steps say which
 PROBLEM_WORDS = re.compile(r"finished with problems: (?P<words>[^;(]*)")
 RERUN = "bosun morning --now"
+CHECK_SESSIONS = "'bosun doctor'"
 # The steps a dry run checks for real (an AWS profile, the Claude login): its ok clears their line.
 RECHECKED = ("aws:", "claude-login")
 RECHECK = "; then 'bosun setup --dry-run' on the Mac checks it again, which clears this line"
@@ -71,11 +75,24 @@ def run_line(run: watchdog.MorningRun, words: Sequence[str], log: Path) -> str:
     )
 
 
+def sessions_line(path: str, problem: str) -> str:
+    return (
+        f"- bosun cannot read {path} (no window starts, and no command that lists them works): {problem}"
+        f" | fix: put right what this names, then {CHECK_SESSIONS} on the Mac checks it again and says why"
+        f" while it still fails | needs the Mac: {needs_mac(False)}"
+    )
+
+
 def section(
-    steps: Mapping[str, StepOutcome], run: watchdog.MorningRun | None, log: Path, workday: date
+    steps: Mapping[str, StepOutcome],
+    run: watchdog.MorningRun | None,
+    log: Path,
+    workday: date,
+    sessions: Sequence[str] = (),
 ) -> list[str]:
-    """The section's lines: each failing step of <workday>, then the morning run's own problems; or (none)."""
-    lines = [step_line(step) for step in setup_steps.failing(steps, workday)]
+    """The section's lines: <sessions> (sessions_line), each failing step of <workday>, then the morning run's
+    own problems; or (none)."""
+    lines = [*sessions, *(step_line(step) for step in setup_steps.failing(steps, workday))]
     words = morning_problems(run)
     if run is not None and words:
         lines.append(run_line(run, words, log))
@@ -98,11 +115,15 @@ def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
     parser.add_argument("--days", default="")
     parser.add_argument("--start", default="")
     parser.add_argument("--until", default="")
+    parser.add_argument("--sessions-file", default="")
+    parser.add_argument("--sessions-problem", default="", help="why it cannot be read; empty when it can")
     args = parser.parse_args(argv)
     day = workday_of(args.days, args.start, args.until, now or datetime.now())
     log = args.log_dir / awake.morning_log_name(day)
     steps = setup_steps.read(setup_steps.file_of(args.state_dir, args.session))
-    print("\n".join(section(steps, watchdog.last_real_run(log), log, day)))
+    problem = args.sessions_problem
+    sessions = [sessions_line(args.sessions_file, problem)] if problem else []
+    print("\n".join(section(steps, watchdog.last_real_run(log), log, day, sessions)))
     return 0
 
 
