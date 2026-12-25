@@ -1671,7 +1671,7 @@ check "the example configs only set known settings" bash -c '
     for key in $(grep -oE "^BOSUN_[A-Z_]+=" "$f" | tr -d =); do grep -qx "$key" <<<"$known" || { echo "$f: $key"; exit 1; }; done
   done' _ "$ROOT"
 
-section templates "templates" covers 'templates/**,libexec/bosun-learn,libexec/bosun-watchdog'
+section templates "templates" covers 'templates/**,libexec/bosun-learn,libexec/bosun-watchdog,lib/fill_template.py'
 plist="$(bash -c "source '$ROOT/lib/common.sh'; load_config; render_launchd_plist com.example.test 08:00 MTWRF '' BOSUN_TRIGGER=launchd")"
 check "launchd plist is valid" plutil -lint - <<<"$plist"
 check "launchd plist has weekday schedule" contains "$plist" "<key>Weekday</key><integer>5</integer>"

@@ -301,6 +301,11 @@ day while the morning's AWS SSO login still waited on a browser approval, though
 own problems, with the fix and whether it needs the Mac (`lib/morning_setup.py`), and the chores count a line
 there as pending.
 
+**Done (2026-12-25): the launchd jobs are written without Ruby.** Their templates were filled in with the first `ruby`
+on the PATH, so with one that did not start (macOS killed a freshly upgraded one for 16 hours), an update or a changed
+schedule could write no job (task:2026-12-25/w8btxr). Python fills them in now (`lib/fill_template.py`), which bosun
+needs for everything else too; the jobs come out the same, byte for byte, so an update reloads none for it.
+
 **Done (2026-12-16): a merged PR names the task it settles.** A task stayed `delegated` for 12 hours after its
 PR merged, until a `ledger-stuck` alert, though the policy says to settle it in the same turn. Now `bosun ledger
 transition '<mypr id>' merged` prints, for each delegated task that produced the PR and has nothing it produced

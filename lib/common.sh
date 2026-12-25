@@ -2073,6 +2073,16 @@ launchd_env_xml() {
   printf '%s' "${env_xml%$'\n'}"
 }
 
+# A launchd job's plist: templates/<template> with its label, its environment (launchd_env_xml), the install link,
+# the log folder and what else it names filled in; fails, printing nothing, when one has no value. In Python, which
+# bosun cannot do without anyway: a ruby that did not start once kept every job from being written.
+fill_template() { # <template> <label> <environment> [NAME=value ...]
+  local template="$1" label="$2" environment="$3"
+  shift 3
+  python3 "$BOSUN_ROOT/lib/fill_template.py" "$BOSUN_ROOT/templates/$template" "LABEL=$label" "ENV=$environment" \
+    "BOSUN_ROOT=$BOSUN_INSTALL" "LOG_DIR=$BOSUN_LOG_DIR" "$@"
+}
+
 # The watchdog's launchd agent runs `bosun watchdog` every WATCHDOG_INTERVAL_SECONDS,
 # independent of the tmux session. Its label is the morning job's plus ".watchdog".
 WATCHDOG_INTERVAL_SECONDS=300
@@ -2099,11 +2109,7 @@ settings_lines() { # <setting names...>
 }
 
 render_watchdog_plist() {
-  ENV_XML="$(launchd_env_xml)" LABEL="$(watchdog_label)" INTERVAL="$WATCHDOG_INTERVAL_SECONDS" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"]).gsub("__INTERVAL__", ENV["INTERVAL"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-watchdog.plist"
+  fill_template launchd-watchdog.plist "$(watchdog_label)" "$(launchd_env_xml)" "INTERVAL=$WATCHDOG_INTERVAL_SECONDS"
 }
 
 # The learning agent runs `bosun learn --scheduled` daily at BOSUN_LEARN_AT on
@@ -2194,45 +2200,25 @@ job_kinds() {
 job_labels() { job_kinds | cut -f1 | paste -sd ' ' -; } # every label, on one line (bosun uninstall's list)
 
 render_console_plist() {
-  ENV_XML="$(launchd_env_xml)" LABEL="$(console_label)" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" WANTED="$(console_wanted_marker)" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"]).gsub("__WANTED__", ENV["WANTED"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-console.plist"
+  fill_template launchd-console.plist "$(console_label)" "$(launchd_env_xml)" "WANTED=$(console_wanted_marker)"
 }
 
 render_now_plist() {
-  ENV_XML="$(launchd_env_xml)" LABEL="$(now_label)" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-now.plist"
+  fill_template launchd-now.plist "$(now_label)" "$(launchd_env_xml)"
 }
 
 # Nothing for a socket the plist cannot name plainly (tmux_socket_plain): start then starts the server itself.
 render_tmux_plist() {
   tmux_socket_plain "$BOSUN_TMUX_SOCKET" || return 0
-  ENV_XML="$(launchd_env_xml)" LABEL="$(tmux_label)" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" SOCKET="$BOSUN_TMUX_SOCKET" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"]).gsub("__SOCKET__", ENV["SOCKET"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-tmux.plist"
+  fill_template launchd-tmux.plist "$(tmux_label)" "$(launchd_env_xml)" "SOCKET=$BOSUN_TMUX_SOCKET"
 }
 
 render_login_plist() {
-  ENV_XML="$(launchd_env_xml)" LABEL="$(login_label)" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-login.plist"
+  fill_template launchd-login.plist "$(login_label)" "$(launchd_env_xml)"
 }
 
 render_app_plist() {
-  ENV_XML="$(launchd_env_xml)" LABEL="$(app_label)" PROGRAM="$(app_bundle)/Contents/MacOS/bosun" LOGS="$BOSUN_LOG_DIR" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__PROGRAM__", ENV["PROGRAM"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-app.plist"
+  fill_template launchd-app.plist "$(app_label)" "$(launchd_env_xml)" "PROGRAM=$(app_bundle)/Contents/MacOS/bosun"
 }
 
 # The relay's plist: its bundle's program (CFBundleExecutable is the product's name, BosunRelay), run with the
@@ -2242,23 +2228,14 @@ render_app_plist() {
 render_relay_plist() {
   local bundle_id
   bundle_id="$(jq -r '.bundle_id // empty' "$BOSUN_ROOT/app/publisher.json")" && [ -n "$bundle_id" ] || return 1
-  ENV_XML="$(launchd_env_xml BOSUN_VIA_RELAY=1)" LABEL="$(relay_label)" PROGRAM="$(relay_bundle)/Contents/MacOS/BosunRelay" \
-  BOSUN="$BOSUN_CMD" STATE="$(relay_state_dir)" DEPLOYMENT="${BOSUN_DEPLOYMENT:-default}" BUNDLE_ID="$bundle_id.probe" \
-  LOGS="$BOSUN_LOG_DIR" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__PROGRAM__", ENV["PROGRAM"]).gsub("__BOSUN__", ENV["BOSUN"])
-      .gsub("__STATE__", ENV["STATE"]).gsub("__DEPLOYMENT__", ENV["DEPLOYMENT"]).gsub("__BUNDLE_ID__", ENV["BUNDLE_ID"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-relay.plist"
+  fill_template launchd-relay.plist "$(relay_label)" "$(launchd_env_xml BOSUN_VIA_RELAY=1)" \
+    "PROGRAM=$(relay_bundle)/Contents/MacOS/BosunRelay" "BOSUN=$BOSUN_CMD" "STATE=$(relay_state_dir)" \
+    "DEPLOYMENT=${BOSUN_DEPLOYMENT:-default}" "BUNDLE_ID=$bundle_id.probe"
 }
 
 render_learn_plist() {
-  ENV_XML="$(launchd_env_xml)" CALENDAR="$(launchd_calendar_xml "$BOSUN_LEARN_AT" "$BOSUN_DAYS")" \
-  LABEL="$(learn_label)" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"]).gsub("__CALENDAR__", ENV["CALENDAR"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd-learn.plist"
+  fill_template launchd-learn.plist "$(learn_label)" "$(launchd_env_xml)" \
+    "CALENDAR=$(launchd_calendar_xml "$BOSUN_LEARN_AT" "$BOSUN_DAYS")"
 }
 
 # The setting that job <label> is there for, while it is 1 (render_job renders it only then); nothing for a job
@@ -2466,15 +2443,10 @@ unload_jobs() { # [--dry-run] <label...>
 
 # render_launchd_plist <label> <HH:MM> <days> <morning-args> [KEY=VALUE ...]
 render_launchd_plist() {
-  local label="$1" time="$2" days="$3" args="$4" env_xml calendar
+  local label="$1" time="$2" days="$3" args="$4"
   shift 4
-  env_xml="$(launchd_env_xml "$@")"
-  calendar="$(launchd_calendar_xml "$time" "$days")"
-  ENV_XML="$env_xml" CALENDAR="$calendar" LABEL="$label" ARGS="$args" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" \
-    ruby -e 'print STDIN.read
-      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"]).gsub("__ARGS__", ENV["ARGS"])
-      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__CALENDAR__", ENV["CALENDAR"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
-    <"$BOSUN_ROOT/templates/launchd.plist"
+  fill_template launchd.plist "$label" "$(launchd_env_xml "$@")" "ARGS=$args" \
+    "CALENDAR=$(launchd_calendar_xml "$time" "$days")"
 }
 
 # HH:MM shifted by N minutes (negative allowed), wrapping around midnight.
