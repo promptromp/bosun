@@ -3,9 +3,13 @@ file again with Ruby's YAML, as bosun reads it."""
 
 from __future__ import annotations
 
+import os
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
@@ -184,3 +188,47 @@ class ChangeTest(unittest.TestCase):
         before = ["a: 1\n", "  model: x\n"]
         self.assertTrue(sessions_file._only_keys_changed(before, ["a: 1\n", "  model: y\n"], ["model"]))
         self.assertFalse(sessions_file._only_keys_changed(before, ["a: 2\n", "  model: y\n"], ["model"]))
+
+
+class SystemRubyTest(unittest.TestCase):
+    """The file read by SYSTEM_RUBY when the first ruby on the PATH does not get to it."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.work = Path(folder.name)
+        self.working = str(shutil.which("ruby"))
+
+    def first(self, script: str) -> None:
+        (self.work / "ruby").write_text(script)
+        (self.work / "ruby").chmod(0o755)
+
+    def read(self, text: str, second: str) -> object:
+        with (
+            mock.patch.dict(os.environ, {"PATH": str(self.work)}),
+            mock.patch.object(sessions_file, "SYSTEM_RUBY", second),
+        ):
+            return sessions_file.read_yaml(text)
+
+    def test_one_that_is_killed_fails_or_is_missing(self) -> None:
+        self.assertEqual(self.read("a: 1\n", self.working), {"a": 1})
+        for script in ("#!/bin/sh\nkill -KILL $$\n", "#!/bin/sh\necho half; exit 1\n"):
+            with self.subTest(script):
+                self.first(script)
+                self.assertEqual(self.read("a: 1\n", self.working), {"a": 1})
+
+    def test_a_mistake_in_the_yaml_is_not_tried_again(self) -> None:
+        (self.work / "ruby").symlink_to(self.working)
+        second = self.work / "second"
+        second.write_text(f"#!/bin/sh\n: >'{self.work}/ran'\n")
+        second.chmod(0o755)
+        with self.assertRaisesRegex(Doubt, "it does not read as YAML bosun takes: .*line"):
+            self.read("a: [\n", str(second))
+        self.assertFalse((self.work / "ran").exists())
+
+    def test_neither_runs(self) -> None:
+        self.first("#!/bin/sh\nexit 5\n")
+        with self.assertRaisesRegex(Doubt, r"failed \(exit 5\)"):
+            self.read("a: 1\n", str(self.work / "none"))
+        with self.assertRaisesRegex(Doubt, r"failed \(exit 5\).*; nor did the next one: .*failed \(exit 1\)"):
+            self.read("a: 1\n", str(shutil.which("false")))
