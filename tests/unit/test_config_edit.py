@@ -144,6 +144,24 @@ class ConfigEditTest(unittest.TestCase):
             sorted(p.name for p in self.config.iterdir()), ["bosun.env", "policy.md", "sessions.yml"]
         )
 
+    def test_fast_forward_takes_a_dry_run_then_my_words_like_the_other_fields(self) -> None:
+        path = self.config / "sessions.yml"
+        before = path.read_text()
+        ask = ("sessions", "set", "api", "fast_forward=false")
+        self.in_orchestrator("yes, keep the api checkout where it is")
+        code, out, _ = self.bosun_config(*ask, "--dry-run")
+        self.assertEqual((code, path.read_text()), (0, before))
+        self.assertIn("+    fast_forward: false", out)
+        code, _, err = self.bosun_config(*ask)
+        self.assertEqual((code, path.read_text()), (1, before))
+        self.assertIn("--quote", err)
+        code, _, err = self.bosun_config("sessions", "set", "api", "fast_forward=off", "--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn("fast_forward must be true or false, not 'off'", err)
+        code, _, err = self.bosun_config(*ask, "--quote", "keep the api checkout where it is")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(path.read_text(), before + "    fast_forward: false\n")
+
     def test_nothing_to_change_writes_nothing(self) -> None:
         code, out, _ = self.bosun_config("env", "set", "BOSUN_CHECKIN_MINUTES=30")
         self.assertEqual(code, 0)
