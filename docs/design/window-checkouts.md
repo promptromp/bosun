@@ -66,8 +66,10 @@ morning's restart made one. `fast_forward: false` in the window's `sessions.yml`
   checkout as it is, and the log and doctor say why.
 - **Doctor does not warn of it and prints no pull**, since that pull is the deployment the entry holds off; it says how
   far behind it is.
-- **Only by hand**: `bosun config sessions` has no field for it, since the setting for every window is a terminal's
-  only too (`config_change.TERMINAL_ONLY`), and taking the key out would deploy at the next restart.
+- **`bosun config sessions set <window> fast_forward=true|false` writes it**, from an agent's session only with your
+  words of yes, as for `dir` or `model` (your choice of 2026-12-25). It was by hand only at first, since taking it out
+  deploys at the next restart; but it lets a window do nothing more, and while the line waited for a hand edit a restart
+  moved the checkout it was for. The setting for every window stays a terminal's (`config_change.TERMINAL_ONLY`).
 
 Turning the setting off for every window was the other way; it brings the old `CLAUDE.md` back to all of them.
 

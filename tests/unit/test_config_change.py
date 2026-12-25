@@ -12,7 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import config_change
 import learn
+import sessions_file
 import settings
+import window_checkout
 from config_change import ConfigRefused
 
 
@@ -214,6 +216,31 @@ class SessionsTest(unittest.TestCase):
             removed.after, "# my windows\nsessions:\n  - name: web\n    dir: ~/src/web\n    effort: high\n"
         )
 
+    def test_fast_forward_is_written_as_yamls_true_or_false(self) -> None:
+        def values(*pairs: str) -> dict[str, sessions_file.Value]:
+            return config_change.session_values(pairs, ["claude"])
+
+        added = config_change.sessions_add(SESSIONS, "web", values("dir=~/src/web", "fast_forward=false"))
+        self.assertEqual(
+            added.after, SESSIONS + "  - name: web\n    dir: ~/src/web\n    fast_forward: false\n"
+        )
+        kept = config_change.sessions_set(SESSIONS, "api", values("fast_forward=false"))
+        self.assertEqual(kept.after, SESSIONS + "    fast_forward: false\n")
+        _, listed = sessions_file.document(kept.after)
+        self.assertIs(listed[0]["fast_forward"], False)
+        self.assertIs(window_checkout.says(listed[0]), False)
+        moved = config_change.sessions_set(kept.after, "api", values("fast_forward=true"))
+        self.assertEqual(moved.after, SESSIONS + "    fast_forward: true\n")
+        self.assertFalse(config_change.sessions_set(kept.after, "api", values("fast_forward=false")).changes)
+        self.assertEqual(
+            config_change.sessions_set(kept.after, "api", values("fast_forward=")).after, SESSIONS
+        )
+        quoted = kept.after.replace("false", '"false"  # the desk runs from it')
+        self.assertEqual(
+            config_change.sessions_set(quoted, "api", values("fast_forward=false")).after,
+            SESSIONS + "    fast_forward: false  # the desk runs from it\n",
+        )
+
     def test_refusals(self) -> None:
         for pairs, said in [
             (["connectors=all"], "only I set it, by hand"),
@@ -222,10 +249,12 @@ class SessionsTest(unittest.TestCase):
             (["permissions=skip"], "permissions widens what the window may do, so only I set it, by hand"),
             (["permissions="], "only I set it, by hand"),
             (["allow=make test"], "allow widens what the window may do"),
-            (["unknown=1"], "is not a field.*allow only by hand"),
+            (["unknown=1"], "is not a field.*effort, fast_forward; .*allow only by hand"),
             (["effort=huge"], "effort must be one of"),
             (["harness=other"], "harness must be one of"),
-            (["fast_forward=false"], "is not a field bosun config sets"),
+            (["fast_forward=no"], "fast_forward must be true or false, not 'no'"),
+            (["fast_forward=False"], "fast_forward must be true or false"),
+            (["fast_forward=0"], "fast_forward must be true or false"),
             (["model=a b"], "cannot be a model"),
             (["dir= "], "folder"),
             (["dir"], "<key>=<value>"),

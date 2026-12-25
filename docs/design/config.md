@@ -62,7 +62,8 @@ say yes to, so a record of its own would add a step and no check.
   ones that are yours on purpose: approvals and standing classes, flags and the orchestrator's settings file, connectors and plugins, the
   programs bosun runs and the files it reads (`*_BIN`, `SETUP_FILE`, `SESSIONS_FILE`), its folders, the repository
   mask and trust, the dry runs, the update's channel and the app's releases, where alerts go, the phone's answers, budgets, the wake and the agent each window runs.
-  In `sessions.yml`, `connectors` and `plugins` are never written by it at all.
+  In `sessions.yml`, `connectors`, `plugins`, `relaxed`, `permissions` and `allow` are never written by it at all;
+  `fast_forward` is, as it only says whether a restart may move that window's checkout.
 - **The schedule and the wake.** The keys `bosun settings set` offers go through it, since a change of them also
   reloads the jobs and moves the Mac's wake.
 - **A key bosun does not know** (not in `examples/generic/bosun.env`), or a value of another kind than its default's

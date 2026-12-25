@@ -1608,7 +1608,8 @@ line limit again. Design: [design/window-checkouts.md](docs/design/window-checko
 starts (`lib/window_checkout.py`; on its default branch only, no changes in tracked files, never the folder bosun
 runs from; `BOSUN_FAST_FORWARD_CHECKOUTS`, on by default, your choice of 2026-12-20); `bosun doctor` warns of a
 checkout behind its default branch. `fast_forward: false` in a window's `sessions.yml` entry keeps a checkout that
-something else runs from (a scheduled job) where it is (2026-12-24).
+something else runs from (a scheduled job) where it is (2026-12-24), and `bosun config sessions` sets it on your yes
+(2026-12-25).
 
 **Open:**
 

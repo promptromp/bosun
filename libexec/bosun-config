@@ -2,7 +2,7 @@
 # Usage: bosun config policy replace (<learn-id> | --old <text>) --text <text>|- [--file <file>] [--quote <words>] [--dry-run]
 #        bosun config policy remove (<learn-id> | --old <text>) [--file <file>] [--quote <words>] [--dry-run]
 #        bosun config policy add --text <text>|- [--file <file>] [--quote <words>] [--dry-run]
-#        bosun config sessions add <window> dir=<path> [harness=<agent>] [model=<model>] [effort=<level>] [--quote <words>] [--dry-run]
+#        bosun config sessions add <window> dir=<path> [harness=<agent>] [model=<model>] [effort=<level>] [fast_forward=true|false] [--quote <words>] [--dry-run]
 #        bosun config sessions set <window> <key>=<value>... [--quote <words>] [--dry-run]
 #        bosun config sessions remove <window> [--quote <words>] [--dry-run]
 #        bosun config env set BOSUN_<NAME>=<value>... [--quote <words>] [--dry-run]
@@ -18,7 +18,8 @@
 #             add      --text appended as a rule of its own
 #             --text - and --old - read the text from stdin (one of them)
 #   sessions  a window's entry in sessions.yml: add one (dir= needed), set its fields (key= takes one out), or
-#             remove it. Fields: dir, harness, model, effort; connectors, plugins, relaxed,
+#             remove it. Fields: dir, harness, model, effort and fast_forward (true or false: whether bosun may
+#             bring its checkout up to date when it starts); connectors, plugins, relaxed,
 #             permissions and allow, which widen what a window may do, only by hand. Every other line
 #             and comment kept, and only when the file read back as bosun reads it is what it was with that one
 #             change. `bosun refresh <window>` applies it, `bosun start` starts a new window.
