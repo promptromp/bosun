@@ -150,7 +150,8 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   launch (`update_checkout` in `libexec/bosun-launch`, `BOSUN_FAST_FORWARD_CHECKOUTS`, a window's own `fast_forward` in `sessions.yml`) and doctor's line for one behind
   (`check_window_checkouts`); design `docs/design/window-checkouts.md`. `lib/watchdog.py`: the watchdog's table of checks (`CHECKS`),
   awake window, de-dup state and alert sinks; `libexec/bosun-watchdog` only collects the live
-  facts (tmux windows, the Claude in each, the check-in loop, launchd) for it; `lib/dialog_waits.py` is its `waiting`
+  facts (tmux windows, the Claude in each, the check-in loop, launchd) for it; `lib/log_errors.py` (pure) is its
+  `log-errors` check's side (an error's lines followed from its first to its stop); `lib/dialog_waits.py` is its `waiting`
   check's side for a permission dialog (read from the screen by each agent's `Screen.permission`, timed there for an agent
   with no record); `lib/disk_space.py` is its disk
   checks' side (the free space, bosun's biggest folders, `du` only for an alert about to go out).

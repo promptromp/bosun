@@ -96,7 +96,7 @@ load_config
 add_listed_options() {
   local spec name dir kind harness
   [ -f "$BOSUN_SESSIONS_FILE" ] || return 0
-  spec="$(window_specs)" || die "could not read $BOSUN_SESSIONS_FILE"
+  spec="$(window_specs)" || exit 1 # it said why
   spec="$(awk -F'\t' -v name="$window" '$1 == name { print; exit }' <<<"$spec")"
   [ -n "$spec" ] || return 0
   IFS=$'\t' read -r name dir kind _ _ harness <<<"$spec"

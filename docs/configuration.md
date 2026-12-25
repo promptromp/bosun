@@ -616,6 +616,19 @@ new" while one shows. A line goes once the step succeeds: at the next setup, or 
 `bosun doctor`, which runs it) checks it again after you fixed it by hand. A dry run checks an AWS profile and the
 Claude login without logging in; a `run_step` step is checked again only by a real `bosun setup`.
 
+The same section lists a `sessions.yml` that bosun cannot read, for as long as it cannot, since no window starts
+meanwhile. The line names the cause, and so does the error of every command that needs the file:
+
+| The cause it names | What to do |
+|---|---|
+| `there is no such file`, `permission denied` | Put the file back, or make it readable to you |
+| `YAML error at line 7, column 3: ...` | Correct the file there (the mistake can be a few lines further down) |
+| `it does not read as a list of windows: key not found: "dir"` | An entry lacks its `name` or `dir` |
+| `ruby, which reads it, is not on the PATH` | Install Ruby again (`brew install ruby`) |
+| `.../ruby, which reads it, was killed by signal 9 (KILL, exit 137)`, or `failed (exit ...)` | The file is fine: Ruby does not start. Run `ruby --version`; after an upgrade of Ruby, `brew reinstall ruby` or a restart of the Mac |
+
+`bosun doctor` checks it again.
+
 ## Reference
 
 ### Where bosun keeps things

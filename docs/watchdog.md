@@ -39,7 +39,7 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `stalled-start` | A window has been starting for 5 minutes: its agent is on a first-run, trust or similar screen only you can answer, or its shell is waiting at a question of your startup files; or a restart (a refresh's or an update's) found the shell still running a command after the agent stopped, and no agent has started there for 5 minutes | process (window and pid) |
 | `waiting` | A repo window has shown the same permission dialog for 15 minutes, also when its agent was started outside bosun; or a window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at any other prompt or question, or at a dialog of Claude Code's own (such as auto mode's setup), which the alert names as such | dialog or prompt |
 | `agent-exited` | A repo window that holds open work has had no agent for 10 minutes since its last one exited, or since bosun stopped it for a restart that then failed; it starts nothing | exit |
-| `log-errors` | New `ERROR` or `FAIL` lines in bosun's logs since the last look, mainly the check-in logs and `launchd.err`, grouped into one alert | batch of lines |
+| `log-errors` | New `ERROR` or `FAIL` lines in bosun's logs since the last look, mainly the check-in logs and `launchd.err` | error (its text); again every 4 hours while it is still logged, and one line when it stopped |
 | `ledger-stuck` | A ledger item has been `delegated` to a repo window for `BOSUN_WATCHDOG_DELEGATED_HOURS` (8) awake hours without a report or a new hand-over | item and delegation |
 | `long-shell` | A background command has kept a Claude window in `shell` (its turn over, the command still running) for `BOSUN_LONG_SHELL_HOURS` (4) awake hours: check it is still wanted | episode (pid and since when) |
 | `learn` | With learning on: no learning run an hour after `BOSUN_LEARN_AT` on one of your days, or the run failed, crashed or runs past `BOSUN_LEARN_TIMEOUT_MINUTES` (30) | day (missing), run |
@@ -107,6 +107,11 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   so are `learn`'s and `slack-watch`'s, which have their own checks). A usage error (a mistyped flag) or a refusal of
   what you typed (`bosun attach` with a window name that is not there) is said on screen and never written to a log,
   so it does not alert. The menu bar app counts these lines itself, for the last hour, not this check's finding.
+  An error is its text, whichever command logged it, when, how often and in which log: one that is logged all day
+  alerts once, then every 4 hours with how many lines there are and since when. It has stopped once the watchdog, at
+  its runs, saw no new line of it for an hour (or twice `BOSUN_CHECKIN_MINUTES`, if longer); if it had lasted 5
+  minutes or more you get one line saying so. Time the Mac slept does not count as quiet, nor the rest of a day in
+  which one of its logs reached its size cap, since nothing more is written there.
 - **`ledger-stuck`**: nights and weekends do not count (0 turns it off). The clock restarts at each hand-over to the
   window (`delegate`, `delegate --update`, a move) and each report. Items that wait on someone else are left to the
   nudges: open outreach, or a reported task whose open pull requests all wait on their reviewers or their merge
