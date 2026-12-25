@@ -1226,22 +1226,23 @@ reap_session_helpers() {
 
 # The Ruby around every program that reads sessions.yml (read_sessions): `entries` is its list of windows, and
 # `cannot "<why>"` ends with one line saying why (exit SESSIONS_REFUSED). What Ruby raises becomes such a line too: a
-# backtrace's last line is a frame of it, and differs between Ruby's versions.
+# backtrace's last line is a frame of it, and differs between Ruby's versions. A Ruby without its YAML library never
+# got to the file (exit SESSIONS_UNREAD), as one that does not start.
 SESSIONS_REFUSED=3
+SESSIONS_UNREAD=4
+SYSTEM_RUBY=/usr/bin/ruby # the one of the system, tried once when the first on the PATH does not run (lib/sessions_file.py too)
 SESSIONS_RUBY='
-  def cannot(why)
+  def cannot(why, status = '"$SESSIONS_REFUSED"')
     STDERR.puts why # not warn, which RUBYOPT=-W0 silences
-    exit '"$SESSIONS_REFUSED"'
+    exit status
   end
   begin
     require "yaml"
-  rescue LoadError => e
-    cannot "ruby cannot load its YAML library: #{e.message.lines.first.to_s.chomp}"
-  end
-  begin
     entries = (YAML.safe_load(File.read(ARGV[0])) || {}).fetch("sessions", []) || []
 '
 SESSIONS_RUBY_END='
+  rescue LoadError => e
+    cannot "cannot load its YAML library: #{e.message.lines.first.to_s.chomp}", '"$SESSIONS_UNREAD"'
   rescue Psych::SyntaxError => e
     cannot "YAML error at line #{e.line}, column #{e.column}: #{[e.problem, e.context].compact.join(" ")}"
   rescue SystemCallError => e
@@ -1250,45 +1251,83 @@ SESSIONS_RUBY_END='
     cannot "it does not read as a list of windows: #{e.message.lines.first.to_s.chomp[0, 200]}"
   end'
 
-# Runs <program>, Ruby over sessions.yml's `entries` (SESSIONS_RUBY; the arguments are its ARGV[1] on), its stdout as
-# it comes. When it fails, returns 1 with why in sessions_cause (sessions_failure), one line that stays the same
-# while the reason does: the watchdog takes a new text for a new error.
+# Runs <program>, Ruby over sessions.yml's `entries` (SESSIONS_RUBY; the arguments are its ARGV[1] on), and prints
+# what it printed. When the first ruby on the PATH is missing, killed or fails before it reads the file, SYSTEM_RUBY
+# runs it once, and sessions_fallback says why (else it is empty); what is wrong in the file itself is never tried
+# again. When it fails, returns 1 with why in sessions_cause (sessions_failure), one line that stays the same while
+# the reason does: the watchdog takes a new text for a new error.
 read_sessions() { # <program> [<argument>...]
-  local program="$1" said status=0
+  local program="$SESSIONS_RUBY$1$SESSIONS_RUBY_END" ruby said status=0 unread
   shift
-  sessions_cause=""
-  # (The outer 2>/dev/null takes what bash says of a program killed by a signal: its pid, and the whole program.)
-  {
-    said="$(ruby -e "$SESSIONS_RUBY$program$SESSIONS_RUBY_END" "$BOSUN_SESSIONS_FILE" "$@" 2>&1 1>&3 3>&-)" || status=$?
-  } 3>&1 2>/dev/null
-  if [ "$status" = 0 ]; then
-    [ -z "$said" ] || printf '%s\n' "$said" >&2 # a warning
-    return 0
-  fi
-  sessions_cause="$(sessions_failure "$status" "$said")"
-  return 1
-}
-
-# Why ruby did not read sessions.yml, from its <exit status> and what it <said> on stderr: the program's own line
-# (SESSIONS_REFUSED), or that ruby is missing, was killed by a signal or failed, with the last line it said (without
-# a pid in brackets, as the dynamic loader writes it).
-sessions_failure() { # <exit status> <said>
-  local last why ruby
-  last="$(grep -v '^[[:space:]]*$' <<<"$2" | tail -n 1 | sed 's/\[[0-9]*\]//g')"
+  sessions_cause="" sessions_fallback=""
   ruby="$(type -P ruby)"
-  case "$1" in
-    "$SESSIONS_REFUSED")
-      printf '%s\n' "$last"
-      return 0
-      ;;
-    127)
-      printf 'ruby, which reads it, is not on the PATH (exit 127)\n'
-      return 0
+  sessions_ruby "${ruby:-ruby}" -e "$program" "$BOSUN_SESSIONS_FILE" "$@" || status=$?
+  [ "$status" != 0 ] || return 0
+  sessions_cause="$(sessions_failure "$ruby" "$status" "$said")"
+  if [ "$status" = "$SESSIONS_REFUSED" ] || [ ! -x "$SYSTEM_RUBY" ] || [ "$ruby" -ef "$SYSTEM_RUBY" ]; then return 1; fi
+  unread="$sessions_cause" status=0
+  # (without what the environment sets for the other Ruby: its libraries, gems and options)
+  sessions_ruby env -u RUBYOPT -u RUBYLIB -u GEM_HOME -u GEM_PATH "$SYSTEM_RUBY" -e "$program" \
+    "$BOSUN_SESSIONS_FILE" "$@" || status=$?
+  case "$status" in
+    0) sessions_cause="" ;;
+    "$SESSIONS_REFUSED") sessions_cause="$(sessions_failure "$SYSTEM_RUBY" "$status" "$said")" ;;
+    *)
+      sessions_cause="$unread; nor did the next one: $(sessions_failure "$SYSTEM_RUBY" "$status" "$said")"
+      return 1
       ;;
   esac
-  why="failed (exit $1)"
-  [ "$1" -le 128 ] || why="was killed by signal $(($1 - 128)) ($(kill -l "$1" 2>/dev/null || echo unknown), exit $1)"
-  printf '%s, which reads it, %s%s\n' "${ruby:-ruby}" "$why" "${last:+: $last}"
+  sessions_fallback="$unread"
+  log_sessions_fallback
+  [ "$status" = 0 ]
+}
+
+# Runs <command>, a ruby over sessions.yml, for read_sessions: its stdout is printed only once it succeeded, whole, so
+# that one cut short leaves nothing behind for the next to repeat; its stderr is <said>, printed too (a warning) when
+# it succeeded. Returns its exit status.
+sessions_ruby() { # <command> [<argument>...]
+  local status=0
+  # (The outer 2>/dev/null takes what bash says of a program killed by a signal: its pid, and the whole program.)
+  {
+    said="$({
+      out="$(
+        "$@" 2>&4 3>&- 4>&- || exit $?
+        echo .
+      )" || exit $? # the dot keeps the newlines at its end
+      printf '%s' "${out%.}" >&3
+    } 4>&1)" || status=$?
+  } 3>&1 2>/dev/null
+  if [ "$status" = 0 ] && [ -n "$said" ]; then printf '%s\n' "$said" >&2; fi
+  return "$status"
+}
+
+# Which ruby read sessions.yml in place of the first one, and why (sessions_fallback), in the day's `sessions` log:
+# once a day for each reason, since an outage is thousands of reads. Never on stdout or stderr: a caller takes those
+# for the window list, or for what went wrong.
+log_sessions_fallback() {
+  local file line
+  line="read $BOSUN_SESSIONS_FILE with $SYSTEM_RUBY: $sessions_fallback"
+  file="$BOSUN_LOG_DIR/sessions-$(date +%F).log"
+  grep -qF -- "$line" "$file" 2>/dev/null || log_to_file "$file" "$(date '+%F %T') [${BOSUN_COMMAND:-bosun}] $line"
+}
+
+# Why <ruby> did not read sessions.yml, from its <exit status> and what it <said> on stderr: the program's own line
+# (SESSIONS_REFUSED), or that ruby is missing (<ruby> empty), was killed by a signal or failed, with the last line it
+# said (without a pid in brackets, as the dynamic loader writes it).
+sessions_failure() { # <ruby> <exit status> <said>
+  local last why
+  last="$(grep -v '^[[:space:]]*$' <<<"$3" | tail -n 1 | sed 's/\[[0-9]*\]//g')"
+  if [ "$2" = "$SESSIONS_REFUSED" ]; then
+    printf '%s\n' "$last"
+  elif [ -z "$1" ]; then
+    printf 'ruby, which reads it, is not on the PATH (exit 127)\n'
+  elif [ "$2" = "$SESSIONS_UNREAD" ]; then
+    printf '%s, which reads it, %s\n' "$1" "$last"
+  else
+    why="failed (exit $2)"
+    [ "$2" -le 128 ] || why="was killed by signal $(($2 - 128)) ($(kill -l "$2" 2>/dev/null || echo unknown), exit $2)"
+    printf '%s, which reads it, %s%s\n' "$1" "$why" "${last:+: $last}"
+  fi
 }
 
 # Every window of the session, in order, as "name<TAB>dir<TAB>kind<TAB>model<TAB>effort<TAB>harness": the
@@ -1326,7 +1365,7 @@ session_specs() {
     end' "${BOSUN_EFFORT:--}" "$BOSUN_HARNESS" "${models[@]}"
 }
 
-# Why sessions.yml cannot be read now, one line (window_specs would die with it); nothing while it can. Logs nothing.
+# Why sessions.yml cannot be read now, one line (window_specs would die with it); nothing while it can. Prints no error.
 sessions_problem() {
   if [ ! -f "$BOSUN_SESSIONS_FILE" ]; then
     echo "there is no such file"
@@ -1678,10 +1717,10 @@ window_autocompact() { # <name>
     printf '%s\n' "$BOSUN_AUTOCOMPACT_TOKENS"
     return 0
   }
-  ruby -ryaml -e '
-    entry = (YAML.safe_load(File.read(ARGV[0])) || {}).fetch("sessions", []).find { |s| s["name"] == ARGV[1] } || {}
+  read_sessions '
+    entry = entries.find { |s| s["name"] == ARGV[1] } || {}
     puts entry.key?("autocompact") ? entry["autocompact"].to_s : ARGV[2]' \
-    "$BOSUN_SESSIONS_FILE" "$1" "$BOSUN_AUTOCOMPACT_TOKENS" 2>/dev/null ||
+    "$1" "$BOSUN_AUTOCOMPACT_TOKENS" 2>/dev/null ||
     printf '%s\n' "$BOSUN_AUTOCOMPACT_TOKENS"
 }
 

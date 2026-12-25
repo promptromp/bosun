@@ -171,6 +171,7 @@ none lib/common.sh#repo_in_mask
 none lib/common.sh#repo_mask_filter
 none lib/common.sh#sessions_problem
 none lib/common.sh#sessions_failure
+none lib/common.sh#log_sessions_fallback
 
 # --- docker: what the Docker sandbox's first day runs (tests/sandbox.sh init, tests/sandbox/fresh_user.sh) -------
 # CI's install job runs it when a changed file is on one of these (`vm_select.py --docker --changed`), or when it

@@ -625,10 +625,15 @@ meanwhile. The line names the cause, and so does the error of every command that
 | `there is no such file`, `permission denied` | Put the file back, or make it readable to you |
 | `YAML error at line 7, column 3: ...` | Correct the file there (the mistake can be a few lines further down) |
 | `it does not read as a list of windows: key not found: "dir"` | An entry lacks its `name` or `dir` |
-| `ruby, which reads it, is not on the PATH` | Install Ruby again (`brew install ruby`) |
-| `.../ruby, which reads it, was killed by signal 9 (KILL, exit 137)`, or `failed (exit ...)` | The file is fine: Ruby does not start. Run `ruby --version` to see it. The one time this happened, right after an upgrade of Ruby, a restart of the Mac ended it; `brew reinstall ruby` may too |
+| `ruby, which reads it, is not on the PATH`; `nor did the next one: ...` | Install Ruby again (`brew install ruby`) |
+| `.../ruby, which reads it, was killed by signal 9 (KILL, exit 137)`, or `failed (exit ...)`; `nor did the next one: ...` | The file is fine: Ruby does not start. Run `ruby --version` to see it. The one time this happened, right after an upgrade of Ruby, a restart of the Mac ended it; `brew reinstall ruby` may too |
 
 `bosun doctor` checks it again.
+
+A Ruby that does not run rarely gets that far: when the first `ruby` on the PATH is missing, is killed or fails before
+it reads the file, bosun reads it once more with the system's own, `/usr/bin/ruby`, and goes on. The day's
+`sessions-<date>.log` in the log folder then says which one read it and why (once a day for each reason), and `bosun
+doctor` warns until the first one works again. A mistake in the file itself is reported at once, never tried again.
 
 ## Reference
 
