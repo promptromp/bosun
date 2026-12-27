@@ -807,12 +807,14 @@ class LedgerStuckTest(WatchdogCase):
         notes: list[datetime] | None = None,
         reports: list[datetime] | None = None,
         updates: list[datetime] | None = None,
+        update_says: str = "more",
     ) -> None:
         history = [{"at": iso(since), "event": "transition", "from": "requested", "to": "delegated"}]
         history += [{"at": iso(note), "event": "note", "note": "x"} for note in notes or []]
         history += [{"at": iso(report), "event": "report", "note": "done"} for report in reports or []]
         history += [
-            {"at": iso(update), "event": "update", "note": "more", "window": "w"} for update in updates or []
+            {"at": iso(update), "event": "update", "note": update_says, "window": "w"}
+            for update in updates or []
         ]
         history.sort(key=lambda entry: entry["at"])
         item = {
@@ -906,6 +908,31 @@ class LedgerStuckTest(WatchdogCase):
         sent = self.watch(at(tuesday, "17:00"))
         self.assertEqual(len(sent), 1)
         self.assertIn("since Mon 15:00) with no report since its last hand-over", sent[0])
+
+    def test_an_item_told_to_wait_does_not_alert(self) -> None:
+        wait = (
+            "PR #7 is merged. Wait for my go on Monday; no need to report before then. Main stays as it is."
+        )
+        order = "The runs have started. Wait for them, mark PR #7 ready once both pass, and report."
+        for says, reports, alerts in (
+            (wait, [], []),
+            (order, [], []),
+            ("Mark PR #7 ready and report once CI is green.", [], ["with no report"]),
+            (wait, [at(MONDAY, "09:30")], ["reported at Mon 09:30 and nothing has moved it on since"]),
+        ):
+            with self.subTest(says=says, reports=reports):
+                item_id = f"task:2026-01-05/{len(says)}{len(reports)}"
+                self.delegate(
+                    item_id,
+                    at(MONDAY, "08:30"),
+                    reports=reports,
+                    updates=[at(MONDAY, "09:00")],
+                    update_says=says,
+                )
+                sent = [m for m in self.watch(at(MONDAY, "18:00")) if item_id in m]
+                self.assertEqual(len(sent), len(alerts), sent)
+                for part in alerts:
+                    self.assertIn(part, sent[0])
 
     def test_a_reported_task_whose_open_pr_is_approved_is_left_to_the_merge(self) -> None:
         self.delegate("task:2026-01-05/5", at(MONDAY, "08:30"), reports=[at(MONDAY, "09:00")])

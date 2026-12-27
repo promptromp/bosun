@@ -44,6 +44,19 @@ def config(hours: float = 8) -> Config:
     )
 
 
+# The wait between other sentences, as in the update of 2026-12-25 that still raised an alert after 8 hours.
+WAIT_IN_THE_MIDDLE = (
+    "PR #7 is merged (abc1234 on main), so everything this task produced has landed. What is left: "
+    "moving the exporter to the new version on Monday, on my go, and the January invoices. Wait for "
+    "my go on Monday; no need to report before then. The main checkout stays on def5678 until then."
+)
+# What came next in the same task: work again, quoting the words of the wait it ends.
+WORK_AGAIN = (
+    "The tracker key is stored. Start the export check now, first on ten customers. Do not move the checkout "
+    'until you get a go.\n\nReport after the ten. This replaces "no need to report before Monday".'
+)
+
+
 def task(item_id: str, delegated: datetime, *events: tuple[str, datetime]) -> dict[str, Any]:
     history = [{"at": iso(delegated), "event": "transition", "from": "accepted", "to": "delegated"}]
     history += [{"at": iso(moment), "event": event, "note": "x"} for event, moment in events]
@@ -121,6 +134,23 @@ class StuckSectionTest(unittest.TestCase):
         (line,) = section(at(MONDAY, "16:30"), item)
         self.assertTrue(line.startswith("- task:2026-12-14/bbbbbb (Fix the export) has been delegated for 8"))
         self.assertIn("with no report", line)
+
+    def test_a_delegated_task_told_to_wait_is_left_out_until_the_next_update(self) -> None:
+        item = task("task:2026-12-14/bbbbbb", at(MONDAY, "08:30"), ("update", at(MONDAY, "09:00")))
+        item["history"][-1]["note"] = WAIT_IN_THE_MIDDLE
+        self.assertEqual(section(at(MONDAY, "19:00"), item), ["(none)"])
+        again = {"at": iso(at(MONDAY, "10:00")), "event": "update", "note": WORK_AGAIN}
+        item["history"].append(again)
+        self.assertEqual(section(at(MONDAY, "17:59"), item), ["(none)"])
+        (line,) = section(at(MONDAY, "18:00"), item)
+        self.assertIn("with no report", line)
+
+    def test_a_report_made_while_it_waits_is_listed_at_once(self) -> None:
+        events = (("update", at(MONDAY, "09:00")), ("report", at(MONDAY, "10:00")))
+        item = task("task:2026-12-14/bbbbbb", at(MONDAY, "08:30"), *events)
+        item["history"][1]["note"] = WAIT_IN_THE_MIDDLE
+        (line,) = section(at(MONDAY, "10:05"), item)
+        self.assertIn("reported at Mon 10:00 and nothing has moved it on since", line)
 
     def test_with_the_alert_off_only_reports_are_listed(self) -> None:
         silent = task("task:2026-12-14/bbbbbb", at(MONDAY, "08:30"))
@@ -201,6 +231,9 @@ class HeldByAnIdleWindowTest(unittest.TestCase):
         for text in (
             decided,
             "Thanks. Wait for the audit's result; no need to report before then.",
+            WAIT_IN_THE_MIDDLE,
+            "Both runs have started. Wait for them, mark PR 17 ready once both pass, and report.",
+            "Wait for CI on your last push. Report once it is green.",
             "Options were: Now | Wait until the audit\nMy choice: Wait until the audit (from user: wait)",
         ):
             with self.subTest(text=text):
