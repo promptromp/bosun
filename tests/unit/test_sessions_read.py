@@ -87,6 +87,10 @@ class SessionsReadTest(unittest.TestCase):
         ruby = self.stand_in(KILLED)
         self.assertEqual(self.problem(), f"{ruby}, which reads it, was killed by signal 9 (KILL, exit 137)")
 
+    def test_a_ruby_that_a_closed_pipe_of_its_own_killed_is_still_said(self) -> None:
+        ruby = self.stand_in("#!/bin/sh\nkill -PIPE $$\n")
+        self.assertEqual(self.problem(), f"{ruby}, which reads it, was killed by signal 13 (PIPE, exit 141)")
+
     def test_a_ruby_that_fails_says_its_last_line_without_its_pid(self) -> None:
         ruby = self.stand_in(UNLOADED)
         why = "failed (exit 5): dyld: Library not loaded: /opt/lib/libruby.dylib"
