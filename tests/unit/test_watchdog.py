@@ -916,7 +916,8 @@ class LedgerStuckTest(WatchdogCase):
         order = "The runs have started. Wait for them, mark PR #7 ready once both pass, and report."
         for says, reports, alerts in (
             (wait, [], []),
-            (order, [], ["with no report"]),
+            (order, [], []),
+            ("Mark PR #7 ready and report once CI is green.", [], ["with no report"]),
             (wait, [at(MONDAY, "09:30")], ["reported at Mon 09:30 and nothing has moved it on since"]),
         ):
             with self.subTest(says=says, reports=reports):

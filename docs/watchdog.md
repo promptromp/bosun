@@ -117,8 +117,9 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   nudges: open outreach, or a reported task whose open pull requests all wait on their reviewers or their merge
   (`awaiting-review`, `approved`). An item whose last hand-over tells its window to wait is silent because you said so,
   and does not alert for having no report: a sentence anywhere in it that starts with "Wait for ...", "Hold until ..."
-  or "Nothing to do until ...", or that says "No need to report before ...". The next hand-over ends that, a report
-  still counts, and so does an update that asks for one ("Wait for the checks, mark it ready, and report" is work).
+  or "Nothing to do until ...", or that says "No need to report before ...". It counts also when the same hand-over
+  asks for a report later ("Wait for the checks, mark it ready, and report"), so a window that stopped on such a task
+  raises no alert. The next hand-over ends the wait, and a report made meanwhile still counts.
   `bosun context` lists the same items under **Stuck**, and a reported one there at
   once, with no threshold: a check-in never says "nothing new" while one shows, and acts on each. **Stuck** also lists
   what this check leaves out: a task you asked for in a window itself (`accepted`, held by that window, never

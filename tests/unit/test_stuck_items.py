@@ -232,6 +232,8 @@ class HeldByAnIdleWindowTest(unittest.TestCase):
             decided,
             "Thanks. Wait for the audit's result; no need to report before then.",
             WAIT_IN_THE_MIDDLE,
+            "Both runs have started. Wait for them, mark PR 17 ready once both pass, and report.",
+            "Wait for CI on your last push. Report once it is green.",
             "Options were: Now | Wait until the audit\nMy choice: Wait until the audit (from user: wait)",
         ):
             with self.subTest(text=text):
@@ -242,8 +244,6 @@ class HeldByAnIdleWindowTest(unittest.TestCase):
         for text in (
             "Mark it ready and report once CI is green.",
             "Stop waiting for the runs, merge main in, then report.",
-            "Both runs have started. Wait for them, mark PR 17 ready once both pass, and report.",
-            "Wait for CI on your last push. Report once it is green.",
             "Options were: Go on | Wait for the audit\nMy choice: Go on (from user: go on)",
         ):
             with self.subTest(text=text):
