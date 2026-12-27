@@ -1284,7 +1284,8 @@ read_sessions() { # <program> [<argument>...]
 
 # Runs <command>, a ruby over sessions.yml, for read_sessions: its stdout is printed only once it succeeded, whole, so
 # that one cut short leaves nothing behind for the next to repeat; its stderr is <said>, printed too (a warning) when
-# it succeeded. Returns its exit status.
+# it succeeded. Returns its exit status, never the printing's: a reader that stops at the line it looked for
+# (`window_specs | awk '... exit'`) has closed the pipe, which says nothing about the file.
 sessions_ruby() { # <command> [<argument>...]
   local status=0
   # (The outer 2>/dev/null takes what bash says of a program killed by a signal: its pid, and the whole program.)
@@ -1294,7 +1295,7 @@ sessions_ruby() { # <command> [<argument>...]
         "$@" 2>&4 3>&- 4>&- || exit $?
         echo .
       )" || exit $? # the dot keeps the newlines at its end
-      printf '%s' "${out%.}" >&3
+      (printf '%s' "${out%.}") >&3 2>/dev/null || :
     } 4>&1)" || status=$?
   } 3>&1 2>/dev/null
   if [ "$status" = 0 ] && [ -n "$said" ]; then printf '%s\n' "$said" >&2; fi
