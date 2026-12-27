@@ -4,15 +4,16 @@
 One line per item the watchdog's stuck check looks at (lib/watchdog.py's `stuck_candidates`: delegated, and
 waiting on nobody else) that either reported since its last hand-over or state change (a report nobody acted
 on yet, at once, with no threshold) or has an active `ledger-stuck` finding (delegated for
-BOSUN_WATCHDOG_DELEGATED_HOURS awake hours with no report). A line for a report names when it came and the
-command that shows it. The chores count a line here as pending: a check-in never answers "nothing new" while
-one shows, and acts on each (settles the item's state, or brings its open points to me).
+BOSUN_WATCHDOG_DELEGATED_HOURS awake hours with no report, and not told to wait: lib/told_to_wait.py). A line
+for a report names when it came and the command that shows it. The chores count a line here as pending: a
+check-in never answers "nothing new" while one shows, and acts on each (settles the item's state, or brings
+its open points to me).
 
 Then one line per accepted task an idle window holds (`ledger working` in that window: work I asked for there,
 with no hand-over, so it never is `delegated` and the watchdog's check does not see it) that had no report for
 REPORT_HOURS since it was accepted, last updated or last taken up. Left out: one that waits (open outreach, an
-open decision, an open item it is blocked by, or a last update that says to wait: WAITS), and one no window
-holds, which is backlog.
+open decision, an open item it is blocked by, or a last update that says to wait), and one no window holds,
+which is backlog.
 
 Run with the watchdog's settings in the environment (`WATCHDOG_SETTINGS` in lib/common.sh), as
 `bosun context` does; BOSUN_WATCHDOG_NOW sets the time for tests.
@@ -22,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import sys
 from collections.abc import Collection, Sequence
 from datetime import datetime
@@ -31,6 +31,7 @@ from typing import Any
 import activity
 import ledger
 import lineage
+import told_to_wait
 import watchdog
 
 
@@ -38,18 +39,6 @@ NONE = "(none)"
 ACCEPTED = ("task", "accepted")
 REPORT_HOURS = 24  # clock hours: the window is idle now, whatever the hours in between were
 UPDATE_EXCERPT = 120
-# A last update that tells the window to wait for something: a sentence that opens with the wait. Narrow on
-# purpose: "report once CI is green" is an order to act, and an item wrongly left out is never seen again,
-# while one wrongly listed is asked about once and shows its update. The options a decision's update lists are
-# not read (OPTIONS_LINE): one I did not choose may start with "Wait".
-WAITS = re.compile(
-    r"(?:please )?(?:wait|hold) (?:for|until)\b"
-    r"|(?:there is )?nothing to do (?:here )?(?:until|before)\b"
-    r"|no (?:need to report|report (?:is )?needed) (?:until|before)\b",
-    re.IGNORECASE,
-)
-OPTIONS_LINE = "Options were: "
-SENTENCE_END = re.compile(r"\n|[.:;!?]\s+")
 ASK_FOR_REPORT = (
     "No report on this yet: say in one whether it is done (with its result), under way or waiting"
 )
@@ -91,17 +80,6 @@ def item_line(config: watchdog.Config, now: datetime, item: dict[str, Any]) -> s
     return f"- {item['id']} ({item.get('title', '')}) {finding.message.removeprefix(item['id'] + ' ')}"
 
 
-def last_update(item: dict[str, Any]) -> str:
-    """The text last handed to <item>'s window, "" when it never got one."""
-    entries = reversed(item.get("history") or [])
-    return next((str(e.get("note", "")) for e in entries if e.get("event") in ledger.HANDOVER_EVENTS), "")
-
-
-def says_to_wait(text: str) -> bool:
-    lines = [line for line in text.splitlines() if not line.startswith(OPTIONS_LINE)]
-    return any(WAITS.match(sentence.strip()) for sentence in SENTENCE_END.split("\n".join(lines)))
-
-
 def held_and_accepted(by_id: dict[str, dict[str, Any]], idle: Collection[str]) -> list[dict[str, Any]]:
     """The accepted tasks a window in <idle> holds that wait for nothing the ledger knows of."""
     items = list(by_id.values())
@@ -114,7 +92,7 @@ def held_and_accepted(by_id: dict[str, dict[str, Any]], idle: Collection[str]) -
         and (item.get("delegation") or {}).get("window") in idle
         and item["id"] not in waiting
         and not lineage.open_blockers(by_id, index, item["id"], ledger.is_open)
-        and not says_to_wait(last_update(item))
+        and not told_to_wait.told_to_wait(item)
     ]
 
 
@@ -130,7 +108,7 @@ def silent_line(now: datetime, item: dict[str, Any]) -> str | None:
     hours = (now - since).total_seconds() / watchdog.SECONDS_PER_HOUR
     if hours < REPORT_HOURS or (reported and reported >= since):
         return None
-    update = activity.excerpt(last_update(item), UPDATE_EXCERPT)
+    update = activity.excerpt(told_to_wait.last_update(item), UPDATE_EXCERPT)
     return (
         f"- {item['id']} ({item.get('title', '')}): accepted, held by @{item['delegation']['window']}, "
         f"which is idle, with no report for {age_text(hours)} (since {since:%a %d %b %H:%M})"

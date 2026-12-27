@@ -269,6 +269,12 @@ over the watchdog's own `stuck_candidates`), and the chores act on each line and
 lists it after 24 hours with no report, with the `bosun delegate --update` that asks for one, unless it waits:
 outreach, a decision, a blocker, or a last update that says to wait.
 
+**Done (2026-12-27): a delegated task told to wait raises no `ledger-stuck` alert.** Only the `accepted` list above
+read whether the last update says to wait; the alert, and the delegated lines of **Stuck**, did not, so a task told
+"Wait for my go on Monday; no need to report before then" alerted after 8 hours (learn:2026-12-25/r0x7x3). Both now
+ask `lib/told_to_wait.py`. A report made meanwhile is still listed, and an update that waits and then asks for a report
+("Wait for the checks, mark it ready, and report") is work under way, not a wait, in both.
+
 **Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
 window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the
 Mac, those helpers leave the pane's shell at once (launchd adopts them), and on the mornings before the same restarts

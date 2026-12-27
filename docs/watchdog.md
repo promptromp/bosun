@@ -115,12 +115,16 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 - **`ledger-stuck`**: nights and weekends do not count (0 turns it off). The clock restarts at each hand-over to the
   window (`delegate`, `delegate --update`, a move) and each report. Items that wait on someone else are left to the
   nudges: open outreach, or a reported task whose open pull requests all wait on their reviewers or their merge
-  (`awaiting-review`, `approved`). `bosun context` lists the same items under **Stuck**, and a reported one there at
+  (`awaiting-review`, `approved`). An item whose last hand-over tells its window to wait is silent because you said so,
+  and does not alert for having no report: a sentence anywhere in it that starts with "Wait for ...", "Hold until ..."
+  or "Nothing to do until ...", or that says "No need to report before ...". The next hand-over ends that, a report
+  still counts, and so does an update that asks for one ("Wait for the checks, mark it ready, and report" is work).
+  `bosun context` lists the same items under **Stuck**, and a reported one there at
   once, with no threshold: a check-in never says "nothing new" while one shows, and acts on each. **Stuck** also lists
   what this check leaves out: a task you asked for in a window itself (`accepted`, held by that window, never
   `delegated`) once the window is idle and there was no report for 24 hours, with the command that asks for one. Not
-  a task that waits: for outreach, a decision, an item it is blocked by, or because its last update says so ("Wait
-  for ...", "No need to report before ..."). Those lines are no alert.
+  a task that waits: for outreach, a decision, an item it is blocked by, or because its last update says so, by the
+  same rule. Those lines are no alert.
 - **`long-shell`**: the orchestrator or a repo window. Meanwhile `refresh` does not restart that Claude. Turns in
   between (a check-in, an event) do not end it; any other status does (0 turns it off).
 - **`learn`**: with `BOSUN_LEARN_ENABLED=1`. Not on a day its job was loaded after `BOSUN_LEARN_AT`

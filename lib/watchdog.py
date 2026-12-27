@@ -57,6 +57,7 @@ import quit_state
 import signals
 import slack_watch
 import stop_marker
+import told_to_wait
 import update_state
 
 
@@ -1140,8 +1141,8 @@ def last_moved_at(item: dict[str, Any]) -> datetime:
 def stuck_finding(config: Config, now: datetime, item: dict[str, Any]) -> Finding | None:
     """An item in a hand-over state with no progress for the threshold: counted from the latest
     hand-over or the session's latest report, whichever is later, so a session that keeps reporting
-    is not stuck, nor is one just handed more work, and one that reported long ago with nothing
-    since (nobody moved the item on) is."""
+    is not stuck, nor is one just handed more work or told to wait by its last hand-over, and one that
+    reported long ago with nothing since (nobody moved the item on) is."""
     moved, reported = last_moved_at(item), last_report_at(item)
     since = max(moved, reported) if reported else moved
     hours = awake_seconds(config, since, now) / SECONDS_PER_HOUR
@@ -1150,6 +1151,8 @@ def stuck_finding(config: Config, now: datetime, item: dict[str, Any]) -> Findin
     if reported and reported >= moved:
         what = f"reported at {reported:%a %H:%M} and nothing has moved it on since"
         fix = "act on the report, or move the item on with bosun ledger."
+    elif told_to_wait.told_to_wait(item):
+        return None
     else:
         no_report = "with no report since its last hand-over" if reported else "with no report"
         what = f"been {item['state']} for {hours:.0f} awake hours (since {since:%a %H:%M}) {no_report}"
