@@ -43,12 +43,18 @@ class SessionsReadTest(unittest.TestCase):
         self.ruby = str(folder)
         return str(folder / "ruby")
 
-    def shell(self, *command: str) -> subprocess.CompletedProcess[str]:
+    def shell(self, *command: str, stdout: int = subprocess.PIPE) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "BOSUN_SESSIONS_FILE": str(self.file), "BOSUN_COMMAND": "start"}
         env["BOSUN_LOG_DIR"] = str(self.logs)
         argv = ["/bin/bash", "-c", SHELL, "_", str(ROOT), self.ruby, self.second, *command]
         return subprocess.run(
-            argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, check=False
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            check=False,
         )
 
     def problem(self) -> str:
@@ -80,6 +86,10 @@ class SessionsReadTest(unittest.TestCase):
     def test_a_ruby_that_is_killed_as_it_starts(self) -> None:
         ruby = self.stand_in(KILLED)
         self.assertEqual(self.problem(), f"{ruby}, which reads it, was killed by signal 9 (KILL, exit 137)")
+
+    def test_a_ruby_that_a_closed_pipe_of_its_own_killed_is_still_said(self) -> None:
+        ruby = self.stand_in("#!/bin/sh\nkill -PIPE $$\n")
+        self.assertEqual(self.problem(), f"{ruby}, which reads it, was killed by signal 13 (PIPE, exit 141)")
 
     def test_a_ruby_that_fails_says_its_last_line_without_its_pid(self) -> None:
         ruby = self.stand_in(UNLOADED)
@@ -133,10 +143,41 @@ class SessionsReadTest(unittest.TestCase):
         listed = self.shell("window_list", "exporter", "connectors", "", "BOSUN_CONNECTORS")
         self.assertEqual(listed.stdout, "tracker, wiki\n")
 
-    def test_a_mistake_in_the_file_is_not_tried_again(self) -> None:
+    def second_that_marks(self) -> None:
+        """A SYSTEM_RUBY that leaves `ran` behind when it is tried."""
         self.second = str(self.work / "second")
         Path(self.second).write_text(f"#!/bin/sh\ntouch '{self.work}/ran'\n")
         Path(self.second).chmod(0o755)
+
+    def test_a_reader_that_stops_early_is_no_failure(self) -> None:
+        # As `bosun launch --fingerprint <orchestrator>` looks up its folder: that line comes before the file
+        # is read, so the pipe is closed by the time there is more to print (here: always, `closed`).
+        self.second_that_marks()
+        closed = self.work / "closed"
+        self.stand_in(f"#!/bin/sh\nuntil [ -e '{closed}' ]; do sleep 0.05; done\nexec '{RUBY}' \"$@\"\n")
+        first = f"{{ IFS= read -r line; exec <&-; touch '{closed}'; echo \"$line\"; }}"
+        for signal in ("", "trap '' PIPE; "):  # its default, and ignored, as a parent may leave it
+            with self.subTest(signal or "default"):
+                closed.unlink(missing_ok=True)
+                asked = f"{signal}BOSUN_ORCHESTRATOR=orch; window_specs 2>'{self.work}/err' | {first}"
+                found = self.shell("eval", asked)
+                self.assertTrue(found.stdout.startswith("orch\t"), found.stdout)
+                self.assertNotIn("ERROR", (self.work / "err").read_text())
+                self.assertFalse((self.work / "ran").exists())
+                self.assertEqual(list(self.logs.iterdir()), [])
+
+    def test_nothing_is_said_of_a_closed_pipe(self) -> None:
+        for signal in ("", "trap '' PIPE; "):
+            with self.subTest(signal or "default"):
+                read_end, write_end = os.pipe()
+                os.close(read_end)
+                asked = f'{signal}session_specs; echo "$? [$sessions_cause] [$sessions_fallback]" >&2'
+                found = self.shell("eval", asked, stdout=write_end)
+                os.close(write_end)
+                self.assertEqual(found.stderr, "0 [] []\n")
+
+    def test_a_mistake_in_the_file_is_not_tried_again(self) -> None:
+        self.second_that_marks()
         self.file.write_text("sessions: [\n")
         self.assertIn("YAML error at line", self.problem())
         self.assertFalse((self.work / "ran").exists())

@@ -302,6 +302,9 @@ says when it stopped (`lib/log_errors.py`), and `bosun context` lists it under *
 And such a Ruby no longer keeps the windows from starting: `/usr/bin/ruby` reads the file when the first one on the
 PATH does not run, in the shell and in Python (`lib/sessions_file.py`), with a line in the day's log and a warning
 from `bosun doctor`.
+Since 2026-12-27 a reader that stops at the line it looked for counts as neither: `bosun launch --fingerprint` of the
+orchestrator closed the pipe before the windows were printed, which was logged as both Rubies killed by SIGPIPE
+(learn:2026-12-25/ve6fvq).
 
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
