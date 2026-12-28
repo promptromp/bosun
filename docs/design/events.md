@@ -236,8 +236,8 @@ conversation (hundreds of thousands of tokens by the afternoon). So fewer delive
 calls per delivery are what costs less; the shell dispatcher itself is free.
 
 - Lanes (`lib/event_lanes.py`). The fast lane holds the event types in `BOSUN_EVENTS_FAST_KINDS`
-  (`slack waiting phone-answer`: something for me on Slack, a window stuck at a prompt or left
-  without its agent while it holds open work, my answer to a proposal on the phone, which is decided
+  (`slack waiting phone-answer`: something for me on Slack, a window stuck at a prompt, left
+  without its agent while it holds open work or stopped on an API error with work unfinished, my answer to a proposal on the phone, which is decided
   before the lanes, below, so its place there no longer matters); the routine lane the rest (reports,
   what I said, outreach drafts, tasks, decisions, reviews). A lane is due once its newest event
   is its debounce old (a burst is one delivery), or its oldest has waited its longest wait (a

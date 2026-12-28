@@ -71,9 +71,11 @@ class World:
         self.transcript = folder / "session.jsonl"
         self.status, self.idle_since = "idle", FAILED_AT
         self.monkeypatch = monkeypatch
+        self.real_record = agent_state.record
         monkeypatch.setattr(agent_state, "record", self.record)
         monkeypatch.setattr(claude_state, "transcript_of", lambda _entry: self.transcript)
         self.items: dict[str, Any] = {}
+        self.real_load = ledger.load
         monkeypatch.setattr(ledger, "load", lambda: {"items": self.items})
         self.write(*BEFORE, failure())
 
@@ -220,9 +222,7 @@ def test_a_window_that_holds_nothing_and_the_orchestrator_are_left_out(world: Wo
 def test_an_unreadable_ledger_is_said_and_queues_nothing(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.monkeypatch.undo()
-    world.monkeypatch.setattr(agent_state, "record", world.record)
-    world.monkeypatch.setattr(claude_state, "transcript_of", lambda _entry: world.transcript)
+    world.monkeypatch.setattr(ledger, "load", world.real_load)
     world.state_dir.mkdir()
     (world.state_dir / "ledger.json").write_text("{broken")
     world.monkeypatch.setattr(
@@ -262,6 +262,31 @@ def test_a_codex_turn_that_completed_with_an_error_failed(tmp_path: Path) -> Non
 )
 def test_another_codex_turn_did_not(tmp_path: Path, later: list[dict[str, Any]]) -> None:
     assert codex_state.failed_turn(rollout(tmp_path, STARTED, *later)) is None
+
+
+def test_a_codex_window_is_reported_from_its_own_record(world: World, tmp_path: Path) -> None:
+    """The record is the one codex_state builds of a running Codex, through the dispatch by agent."""
+    path = Path(rollout(tmp_path, STARTED, CODEX_FAILED)["transcript"])
+    patch = world.monkeypatch.setattr
+    patch(codex_state, "command_line", lambda _pid: "codex")
+    patch(codex_state, "running_version", lambda _program, _meta: "0.174.0")
+    patch(claude_state, "record", lambda _pid: None)
+    patch(codex_state, "record", lambda pid: codex_state.build_record(pid, path, None))
+    patch(agent_state, "record", world.real_record)
+    assert world.run(FAILED_AT + timedelta(minutes=1.9)) == []
+    (event,) = world.run(FAILED_AT + timedelta(minutes=2))
+    assert (event.window, event.item) == ("exporter", TASK) and LIMIT["message"] in event.summary
+    assert len(world.run()) == 1
+
+
+def test_a_secret_in_the_error_is_left_out(world: World, tmp_path: Path) -> None:
+    said_error = "API Error: aws_secret_access_key = " + "made" * 10
+    world.write(*BEFORE, failure(text=said_error))
+    (event,) = world.run()
+    codex = codex_state.failed_turn(rollout(tmp_path, {**CODEX_FAILED, "error": {"message": said_error}}))
+    assert codex is not None
+    for text in (event.summary, codex.text):
+        assert "aws_secret_access_key = <redacted>" in text and "mademade" not in text
 
 
 def test_agy_is_not_known() -> None:
