@@ -7,6 +7,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import decisions
 import ledger
@@ -37,9 +38,11 @@ def items(directory: Path) -> dict[str, Any]:
     return found
 
 
-def decide(*options: str, subject: str = "Which fixture layout?", parent: str = TASK) -> str:
+def decide(
+    *options: str, subject: str = "Which fixture layout?", parent: str = TASK, another: bool = False
+) -> str:
     argv = ["decide", parent] if parent else ["decide"]
-    argv += ["--subject", subject]
+    argv += ["--subject", subject, *(["--another"] if another else [])]
     for option in options or OPTIONS:
         argv += ["--option", option]
     output: str = run(*argv)
@@ -181,7 +184,7 @@ def test_the_reply_text_names_the_choice_and_the_parent() -> None:
 
 def test_the_ledger_validates_with_open_decided_and_applied_decisions(state: Path) -> None:
     first = decide(*OPTIONS)
-    second = decide("fixtures", "samples", subject="Name the fixture folder?")
+    second = decide("fixtures", "samples", subject="Name the fixture folder?", another=True)
     run("decided", first, "--choice", OPTIONS[0], "--evidence", "user: 6a")
     run("decided", second, "--choice", "samples", "--evidence", "user: samples")
     run("transition", second, "applied", "--note", "handed over")
@@ -293,3 +296,106 @@ def test_the_departure_label_is_found_in_any_case() -> None:
 def test_without_a_recommendation_there_is_no_index() -> None:
     assert decisions.recommended_index({"options": list(OPTIONS)}) is None
     assert decisions.recommended_index({"options": list(OPTIONS), "recommended": "gone"}) is None
+
+
+OTHER = "task:2026-12-06/bbbbbb"
+SECOND = "One fixture file, or one per state?"
+
+
+def at(moment: str) -> Any:
+    return mock.patch.object(ledger, "now", return_value=f"2026-12-06T{moment}:00+00:00")
+
+
+def take(task: str, window: str = "") -> None:
+    """<task> accepted, and handed to <window> when given."""
+    run("upsert", task, "--kind", "task", "--title", "Contract samples")
+    run("transition", task, "accepted", "--note", "taken", "--evidence", "user: yes")
+    if window:
+        run("record-delegation", task, "--window", window, "--task", "new-work")
+
+
+def as_window(window: str, **statuses: str) -> Any:
+    """Commands run in <window>; the windows' agents have <statuses>."""
+    ledger.STORE.caller_window, ledger.STORE.orchestrator = window, "orchestrator"
+    return mock.patch.object(ledger, "STATUS_OF", statuses.get)
+
+
+def test_a_second_decision_on_the_item_within_30_minutes_is_refused(state: Path) -> None:
+    with at("10:00"):
+        first = decide()
+    before = items(state)
+    with at("10:30"), pytest.raises(ledger.LedgerError) as refused:
+        decide("one file", "one per state", subject=SECOND)
+    said = str(refused.value)
+    assert first in said and "Which fixture layout?" in said and " | ".join(OPTIONS) in said
+    assert "use its id" in said and "--another" in said
+    assert items(state) == before
+
+
+def test_another_records_a_separate_question(state: Path) -> None:
+    first = decide()
+    second = decide("one file", "one per state", subject=SECOND, another=True)
+    assert second != first and items(state)[second]["title"] == SECOND
+    with pytest.raises(ledger.LedgerError) as refused:  # both are named: it may repeat either
+        decide(subject="A third?")
+    assert first in str(refused.value) and second in str(refused.value)
+
+
+def test_another_does_not_record_the_same_question_twice(state: Path) -> None:
+    assert decide() == decide(another=True)
+
+
+def test_a_decision_on_another_item_or_on_none_is_not_affected(state: Path) -> None:
+    take(OTHER)
+    decide()
+    assert decide(subject=SECOND, parent=OTHER).startswith(f"decision:{OTHER}/")
+    assert decide(subject=SECOND, parent="").startswith("decision:")
+    assert decide(subject="And of no item again?", parent="").startswith("decision:")
+
+
+def test_an_older_or_an_answered_decision_does_not_refuse_the_next(state: Path) -> None:
+    with at("10:00"):
+        decide()
+    with at("10:31"):
+        second = decide(subject=SECOND)
+        run("decided", second, "--choice", OPTIONS[0], "--evidence", "user: 6a")
+        assert decide(subject="A third?").startswith("decision:")
+
+
+def test_the_orchestrator_is_refused_while_the_items_window_is_busy(state: Path) -> None:
+    take(OTHER, window="exporter")
+    before = items(state)
+    with as_window("orchestrator", exporter="busy"):
+        with pytest.raises(ledger.LedgerError, match="exporter, the window holding") as refused:
+            decide(parent=OTHER)
+        assert "records its own decisions in its report" in str(refused.value)
+        assert items(state) == before
+        assert decide(parent=OTHER, another=True).startswith(f"decision:{OTHER}/")
+
+
+def test_the_window_of_a_pull_request_is_the_one_that_made_it(state: Path) -> None:
+    pull = "mypr:acme/exporter#7"
+    take(OTHER, window="exporter")
+    run("upsert", pull, "--kind", "my-pr", "--title", "Samples")
+    run("link", OTHER, "produces", pull)
+    with as_window("orchestrator", exporter="busy"), pytest.raises(ledger.LedgerError, match="exporter"):
+        decide(parent=pull)
+
+
+@pytest.mark.parametrize("status", ["idle", "shell", "waiting", None])
+def test_the_orchestrator_records_one_once_the_window_is_not_busy(state: Path, status: str | None) -> None:
+    take(OTHER, window="exporter")
+    with as_window("orchestrator", **({"exporter": status} if status else {})):
+        assert decide(parent=OTHER).startswith("decision:")
+
+
+@pytest.mark.parametrize("window", ["exporter", ""])
+def test_the_window_itself_and_a_terminal_record_while_it_is_busy(state: Path, window: str) -> None:
+    take(OTHER, window="exporter")
+    with as_window(window, exporter="busy"):
+        assert decide(parent=OTHER).startswith("decision:")
+
+
+def test_the_orchestrator_records_one_on_an_item_no_window_holds(state: Path) -> None:
+    with as_window("orchestrator", exporter="busy"):
+        assert decide().startswith("decision:")

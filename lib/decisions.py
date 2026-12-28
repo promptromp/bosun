@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 
@@ -146,6 +147,47 @@ def same_open(
             and " ".join(str(item.get("title") or "").split()).casefold() == wanted
         ),
         None,
+    )
+
+
+# How long an open decision stands in the way of another one on the same item: the orchestrator and the window
+# holding the work both record the question a report or a last reply leaves (learn:2026-12-27/v8rwrf).
+LIKELY_DUPLICATE = timedelta(minutes=30)
+ANOTHER = "--another"
+
+
+def recent_open(items: Iterable[Mapping[str, Any]], parent: str, now: str) -> list[Mapping[str, Any]]:
+    """The open decisions of <parent> recorded in the last 30 minutes before <now>, oldest first."""
+    since = datetime.fromisoformat(now) - LIKELY_DUPLICATE
+    found = [
+        item
+        for item in items
+        if is_decision(item)
+        and item.get("state") == OPEN
+        and (item.get("fields") or {}).get("parent") == parent
+        and datetime.fromisoformat(str(item["created_at"])) >= since
+    ]
+    return sorted(found, key=lambda item: str(item["created_at"]))
+
+
+def duplicate_text(parent: str, recent: Sequence[Mapping[str, Any]]) -> str:
+    """Why `decide` records no second decision on <parent>: the open ones it is likely to repeat."""
+    minutes = int(LIKELY_DUPLICATE.total_seconds() // 60)
+    return "\n".join(
+        [
+            f"{parent} already has an open decision of the last {minutes} minutes; nothing was recorded:",
+            *(f"  {line(item)}" for item in recent),
+            f"If it asks the same, use its id. For a separate question, run this again with {ANOTHER}.",
+        ]
+    )
+
+
+def busy_text(parent: str, window: str) -> str:
+    """Why the orchestrator records no decision on <parent> while <window>, which holds it, is busy."""
+    return (
+        f"{window}, the window holding {parent}, is busy, and it records its own decisions in its report; "
+        "nothing was recorded. Wait for that report. For a question its report does not cover, run this "
+        f"again with {ANOTHER}."
     )
 
 

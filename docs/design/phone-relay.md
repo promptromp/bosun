@@ -840,7 +840,10 @@ note naming it); a dropped item takes its open decisions with it.
 format 2), and the report sends it as the ask's 1-based `recommended` with the category `ASK_CHOICE`, so the phone
 stars it. From a repo window (`BOSUN_CALLER_WINDOW` other than the orchestrator's), `decide` refuses an option
 labelled "as built", recommended or not (`decisions.departure_problem`): a window had offered its departure from my
-choice as the recommended default. The decision's `--details` is its recap, and the card shows its first line, as it does a proposal's
+choice as the recommended default. `decide` also refuses a likely second decision on one question, unless
+`--another` says that it is a separate one (`ledger.repeat_problem`): the item has an open decision recorded in the
+last 30 minutes, or the orchestrator asks while the window holding the item is `busy` (a window whose turn is over,
+with a background command still running, is not). The decision's `--details` is its recap, and the card shows its first line, as it does a proposal's
 `--recap` (`proposal.recap`, put first in the proposal ask's body). **Not yet:** a follow-up.
 
 **Tests.** bosun: `tests/unit/test_decisions.py` (the commands, the option checks, the states, my words only),

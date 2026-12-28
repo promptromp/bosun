@@ -3694,8 +3694,21 @@ def decide_problem(options: list[str], recommended: str | None) -> str | None:
     return decisions.departure_problem(options, recommended) if from_repo_window() else None
 
 
+def repeat_problem(items: Mapping[str, Item], parent_id: str) -> str | None:
+    """Why a new decision on <parent_id> is likely a second one on the same question, or None: another was
+    recorded minutes ago and is open, or the orchestrator asks while the window holding the item is busy
+    (its turn runs), which records its own. --another skips this."""
+    if recent := decisions.recent_open(items.values(), parent_id, now()):
+        return decisions.duplicate_text(parent_id, recent)
+    if not STORE.orchestrator or STORE.caller_window != STORE.orchestrator:
+        return None
+    window, _ = held_where(items[parent_id], items)
+    return decisions.busy_text(parent_id, window) if window and STATUS_OF(window) == "busy" else None
+
+
 def cmd_decide(args: argparse.Namespace) -> str:
-    """Put a choice to me with its options, or a question for my words (no --option); prints its id first."""
+    """Put a choice to me with its options, or a question for my words (no --option); prints its id first.
+    Refuses a likely duplicate (repeat_problem) without --another."""
     check_line("--subject", args.subject, LONGER_IN_DETAILS)
     if why := decide_problem(args.option or [], args.recommend):
         raise LedgerError(why)
@@ -3705,6 +3718,8 @@ def cmd_decide(args: argparse.Namespace) -> str:
         existing = decisions.same_open(ledger["items"].values(), args.parent, args.subject)
         if existing:
             return f"{existing['id']}\nunchanged: {existing['id']} is already open, put to me"
+        if args.parent and not args.another and (why := repeat_problem(ledger["items"], args.parent)):
+            raise LedgerError(why)
         decision_id = mint_id(ledger["items"], f"{decisions.PREFIX}{args.parent or utc_today()}/")
         asked = decisions.Question(args.subject, args.option or [], details, args.recommend)
         item = decisions.new_item(decision_id, asked, args.parent, now())
@@ -5935,6 +5950,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
             (("--option",), {"action": "append"}),
             (("--recommend",), {}),
             (("--details",), {}),
+            (("--another",), {"action": "store_true"}),
         ],
     ),
     "decided": (

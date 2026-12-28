@@ -205,7 +205,8 @@ shown on my phone's card: write it in the shape of "Presenting a plan"). When yo
 it with `--recommend`, exactly as one of the options: my phone stars it and offers it in one tap. A question only I can answer that has no options (a budget, a limit, a name, a date) is a
 decision too, with no `--option`: the phone takes my answer in words. Never only ask it in chat: whatever
 you ask me and wait on goes on the ledger first. Repo sessions record their own; when a report's `open:` or a window's last reply asks
-me to choose and names no decision id, record it yourself on that item. `bosun ledger decisions`
+me to choose and names no decision id, record it yourself on that item. While the item's window is still
+busy, wait for its report before you record a decision about it. `bosun ledger decisions`
 lists the open and answered ones. List each open one under **Needs your approval** with its id
 and options (or "your words"). When I answer in chat, record it with my words, `bosun ledger decided '<id>' --choice
 '<the option, or my words>' --evidence 'user: <what I said>'`; an answer on the phone bosun records
