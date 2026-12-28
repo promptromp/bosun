@@ -200,7 +200,8 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
   before and after, also the 0.166.0 one.
 - **A failed turn still ends.** The 401 ended each turn in `task_complete`, with `error` set and
   `last_agent_message` null, and `notify` did not run for it. So a window reads such a turn as ended, and bosun
-  gets no turn-end report for it.
+  gets no turn-end report for it. `bosun events` and `bosun context` read that `error` (`failed_turn` in
+  `lib/codex_state.py`) when the window still holds unfinished work ([events](events.md#a-turn-that-ended-on-an-api-error)).
 - **Bracketed paste.** Codex asks for it: two lines pasted the way `bosun send` pastes them (`paste-buffer -p`,
   then Enter) arrived as one prompt holding both lines, as the stand-in has done since #183.
 - **A repo's own MCP server switched off.** 0.174.0's terminal reads `-c` over the user's configuration without

@@ -13,7 +13,7 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
    **FYI**, with its fix and whether it needs the Mac itself, in every run), config (scan lookback, nudge rules, my GitHub login), tmux windows
    with Claude status, the `owner/repo` -> directory map, open ledger items and pending proposals, the
    items nobody moved on (its **Stuck** section: a report not acted on, or no report for hours or, on an accepted
-   task that an idle window holds, for a day),
+   task that an idle window holds, for a day; or a window whose last turn ended on an API error with work unfinished),
    what waits on me as my phone shows it (every proposal and open decision there, each under **Needs
    your approval**, and what the ledger holds that the phone leaves out, with why), and the end of the
    screen of each repo window that is idle (or idle-bg) and holds no working item. When such a window's
@@ -288,7 +288,9 @@ clear, a proposal when it is not). In `morning` mode, run `bosun ledger lint` an
 `bosun context`'s **Stuck** section lists each item nobody moved on. Act on every line in this run. An accepted
 task held by an idle window: run the `bosun delegate --update` command its line ends with, which asks for a report
 (when the last update it shows tells the window to wait for something, name that instead: `--details 'Wait for <the
-event>; no need to report before then.'`, which takes it off the list). Any other: read its report (the line names
+event>; no need to report before then.'`, which takes it off the list). A window whose last turn ended on an API error: run
+the command its line ends with, and never send the whole task again; when the error is a login or a usage limit, tell
+me that first and send it only once that is over. Any other: read its report (the line names
 the `bosun ledger reports --since` command), then settle the item's state as
 step 7 and "A task's PR" below say, or bring its open points to me (under **Needs your approval**, or as a
 decision). One you settle is listed under **Handled automatically**; one with no report, under **FYI** with what

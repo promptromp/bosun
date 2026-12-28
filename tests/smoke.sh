@@ -3569,7 +3569,7 @@ check "its login works, so check-ins go to it again, as on a usage limit" bash -
 rm -f "$ORCH_TRANSCRIPT" "$BOSUN_STATE_DIR/login.json" "$BOSUN_STATE_DIR/watchdog.json"
 printf '{"pid":%d,"status":"busy","version":"2.0.0","statusUpdatedAt":%d,"name":"orch"}' "$orch_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$orch_pid.json"
 
-section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger,lib/events.py'
+section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger,lib/events.py,lib/failed_turns.py'
 EV() { BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_DEBOUNCE_SECONDS=0 BOSUN_EVENTS_MIN_IDLE_SECONDS=60 BOSUN_SEND_DRY_RUN=1 "$BOSUN" events "$@" 2>&1; }
 check "events are off by default" contains "$("$BOSUN" events 2>&1)" "events are off (BOSUN_EVENTS_ENABLED=0)"
 check "the earlier user-said events are pending" contains "$("$BOSUN" events --list)" "user-said exporter"
@@ -3874,7 +3874,7 @@ check "--check passes once trusted" "$BOSUN" trust --check "$TRUST_REPO"
 check "--revoke removes it" bash -c '"$1" trust --revoke "$2" && ! "$1" trust --check "$2"' _ "$BOSUN" "$TRUST_REPO"
 check "--any trusts any folder" "$BOSUN" trust --any "$REPO_B"
 
-section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'lib/agent_state.py,lib/claude_state.py,libexec/bosun-context,lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
+section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'lib/agent_state.py,lib/failed_turns.py,libexec/bosun-events,lib/claude_state.py,libexec/bosun-context,lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
 no_session
 cat >"$WORK/live-claude" <<FAKE
 #!/bin/bash
@@ -4109,6 +4109,18 @@ check "... and lists it after a day with no report, with the command that asks f
 held_ask="$(grep -F -- "- $held_task (Context held probe)" <<<"$held_out" | sed -n 's/.* | ask for one: bosun //p')"
 check "... a command that is taken for a task never handed over" bash -c '[ -n "$2" ] && BOSUN_SEND_DRY_RUN=1 eval "\"\$1\" $2"' _ "$BOSUN" "$held_ask"
 check "... and records the ask on the task" contains "$(L show "$held_task")" "No report on this yet"
+# Its last turn ended on an API error five minutes ago, with that task unfinished.
+failed_at=$(($(date +%s) - 300))
+printf '{"pid":%d,"status":"idle","statusUpdatedAt":%d,"sessionId":"failed-turn","cwd":"%s"}' "$(claude_in asking)" $((failed_at * 1000)) "$REPO_B" >"$HOME/.claude/sessions/$(claude_in asking).json"
+mkdir -p "$(project_dir "$REPO_B")"
+jq -nc --arg at "$(jq -nr "$failed_at | todate")" '{type: "assistant", timestamp: $at, isApiErrorMessage: true, error: "server_error", message: {content: [{type: "text", text: "API Error: The response stopped arriving."}]}}' >"$(project_dir "$REPO_B")/failed-turn.jsonl"
+stopped_line="asking is idle since its last turn ended on an API error at .* (\"API Error: The response stopped arriving.\"), with $held_task unfinished | next: bosun delegate --update $held_task --details "
+check "context's Stuck names a window whose turn ended on an API error with work unfinished" bash -c 'sed -n "/^## Stuck/,/^## What waits/p" <<<"$1" | grep -q -- "^- $2"' _ "$("$BOSUN" context 2>&1)" "$stopped_line"
+stopped_events() { BOSUN_EVENTS_ENABLED=1 BOSUN_ORCHESTRATOR=orch BOSUN_SEND_DRY_RUN=1 "$BOSUN" events "$@" 2>&1; }
+stopped_events --once >/dev/null
+stopped_events --once >/dev/null
+check "... and bosun events tells the orchestrator the same, once for that turn" bash -c '[ "$(grep -c -- "$2" <<<"$1")" = 1 ]' _ "$(stopped_events --list --all)" "with $held_task unfinished"
+rm "$(project_dir "$REPO_B")/failed-turn.jsonl"
 L transition "$held_task" dropped --note 'probe over' >/dev/null
 tmux -L "$SOCKET" kill-window -t "=smoke:asking"
 tmux -L "$SOCKET" kill-window -t "=smoke:bgcmd"

@@ -99,6 +99,7 @@ from agent_files import (
     CallEnd,
     Command,
     Conversation,
+    FailedTurn,
     Found,
     LaunchSettings,
     Profile,
@@ -118,6 +119,7 @@ from agent_files import (
     run_command,
     write_atomically,
 )
+from redact import redact
 from screen_text import NBSP, box_lines, visible
 
 
@@ -1718,6 +1720,8 @@ STRUCTURED = "structured"
 PATTERN = "pattern"
 SERVER_ERROR = "server_error"
 REPLY_MARKER = b'"assistant"'
+USER_MARKER = b'"user"'
+LOCAL_COMMAND = ("<command-", "<local-command-")  # a slash command Claude Code ran itself, and its output
 
 
 @dataclass(frozen=True)
@@ -1867,6 +1871,39 @@ def last_api_error(
             break
         latest = replace(error, at=at, since=at) if latest is None else replace(latest, since=at)
     return latest
+
+
+def begins_turn(entry: Mapping[str, Any]) -> bool:
+    """Whether a `user` entry of the main conversation gives Claude something to answer (a prompt, a task
+    notification, a tool's result), not a slash command Claude Code ran itself (/login) or its output."""
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isSidechain"):
+        return False
+    return not block_text((entry.get("message") or {}).get("content")).lstrip().startswith(LOCAL_COMMAND)
+
+
+def turn_entries(transcript: Path) -> Iterator[dict[str, Any]]:
+    """<transcript>'s replies and what began a turn (begins_turn), the last first."""
+    for line in reversed_lines(transcript):
+        if REPLY_MARKER not in line and USER_MARKER not in line:
+            continue
+        try:
+            found = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(found, dict) and (is_reply(found) or begins_turn(found)):
+            yield found
+
+
+def failed_turn(entry: Mapping[str, Any]) -> FailedTurn | None:
+    """The last turn of the running session in <entry>, when its last reply reports an API error and nothing
+    began a turn after it. A turn that begins later but is stopped before any reply counts as a new one."""
+    transcript = transcript_of(dict(entry))
+    last = next(turn_entries(transcript), None) if transcript else None
+    if last is None or not is_reply(last) or reply_error(last) is None:
+        return None
+    at = entry_time(last)
+    text = redact(block_text((last.get("message") or {}).get("content")))
+    return FailedTurn(at, text) if at else None
 
 
 def broken(after: datetime | None, last: datetime | None, at: datetime | None) -> bool:

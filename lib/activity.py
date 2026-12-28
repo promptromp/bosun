@@ -32,6 +32,7 @@ StatusOf = Callable[[str], "str | None"]
 # The history events that make an item its window's active item, and the one that ends that.
 ACTIVITY_EVENTS = ("delegated", "update", "moved", "user-said", "working", "report", "idle")
 WORKING_MARK = "working"
+REPORT = "report"
 IDLE_MARK = "idle"
 # Claude statuses of a window that is mid-turn (Claude Code's session record).
 MID_TURN = ("busy", "shell", "waiting")

@@ -166,6 +166,17 @@ def append(state_dir: Path, event: Event) -> Event:
     return event
 
 
+def append_failed_turn(state_dir: Path, turn: str, event: Event) -> None:
+    """Add <event> about its window's failed turn <turn> (lib/failed_turns.py), unless that turn has one."""
+    with locked(state_dir) as directory:
+        state = State.load(directory)
+        if state.failed_turns.get(event.window) == turn:
+            return
+        write(directory, event)
+        state.failed_turns[event.window] = turn
+        state.save(directory)
+
+
 def read_queue(directory: Path) -> list[Event]:
     try:
         lines = (directory / QUEUE_FILE).read_text().splitlines()
@@ -183,6 +194,7 @@ class State:
     delivered: dict[str, str] = field(default_factory=dict)  # event id -> "<via> <when>"
     deliveries: list[dict[str, Any]] = field(default_factory=list)  # when, via, events (recent)
     waiting_seen: list[str] = field(default_factory=list)  # prompts already turned into events
+    failed_turns: dict[str, str] = field(default_factory=dict)  # window -> its last failed turn with an event
     last_tick: str | None = None
     last_error: dict[str, str] | None = None  # when, what: the last failed delivery
     last_reason: str = ""  # why the last run delivered nothing (logged only when it changes)

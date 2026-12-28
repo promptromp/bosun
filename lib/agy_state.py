@@ -172,6 +172,7 @@ from agent_files import (
     AgentSetup,
     Command,
     Conversation,
+    FailedTurn,
     Found,
     LaunchSettings,
     Profile,
@@ -850,6 +851,12 @@ def received(_entry: dict[str, Any], _text: str, _since: datetime) -> bool:
     """Never known: bosun reads no agy transcript to see a message queued while a turn ran, so `bosun send`
     goes by the input line alone."""
     return False
+
+
+def failed_turn(_entry: Mapping[str, Any]) -> FailedTurn | None:
+    """Not known: no turn of agy's that ended on an API error has been recorded, so what its Stop hook says of
+    one (`error` is empty in every payload seen) is not known either."""
+    return None
 
 
 def describe(pid: str) -> dict[str, Any] | None:

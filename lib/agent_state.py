@@ -75,6 +75,7 @@ from agent_files import (
     USAGE,
     Command,
     Conversation,
+    FailedTurn,
     Found,
     LaunchSettings,
     Profile,
@@ -97,6 +98,9 @@ class Agent(Protocol):
     def session_transcript(self, entry: dict[str, Any]) -> Path | None: ...  # None: bosun reads none of it
     # whether it took <text> after <since> (queued while a turn ran, or as a prompt); False: not known
     def received(self, entry: dict[str, Any], text: str, since: datetime) -> bool: ...
+    # the last turn of a running session, when it ended on an API error and none began since;
+    # None: it did not, or not known (lib/failed_turns.py)
+    def failed_turn(self, entry: Mapping[str, Any]) -> FailedTurn | None: ...
     def registered(self, pids: Iterable[str]) -> str | None: ...
     def describe(self, pid: str) -> dict[str, Any] | None: ...
     def live_pid(self, session_id: str) -> int | None: ...
@@ -175,6 +179,11 @@ def record(pid: int | str) -> dict[str, Any] | None:
         if entry is not None:
             return {**entry, "harness": harness}
     return None
+
+
+def failed_turn(entry: Mapping[str, Any]) -> FailedTurn | None:
+    """The last turn of the session in <entry>, when it ended on an API error and none began since."""
+    return AGENTS[entry["harness"]].failed_turn(entry)
 
 
 def parent_pid(pid: int) -> int | None:
