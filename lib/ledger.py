@@ -3695,11 +3695,11 @@ def decide_problem(options: list[str], recommended: str | None) -> str | None:
 
 
 def repeat_problem(items: Mapping[str, Item], parent_id: str) -> str | None:
-    """Why a new decision on <parent_id> is likely a second one on the same question, or None: another was
-    recorded minutes ago and is open, or the orchestrator asks while the window holding the item is busy
-    (its turn runs), which records its own. --another skips this."""
-    if recent := decisions.recent_open(items.values(), parent_id, now()):
-        return decisions.duplicate_text(parent_id, recent)
+    """Why a new decision on <parent_id> is likely a second one on the same question, or None: another
+    window has one open there, or the orchestrator asks while the window holding the item is busy (its turn
+    runs), which records its own. --another skips this."""
+    if others := decisions.open_from_others(items.values(), parent_id, STORE.caller_window):
+        return decisions.duplicate_text(parent_id, others)
     if not STORE.orchestrator or STORE.caller_window != STORE.orchestrator:
         return None
     window, _ = held_where(items[parent_id], items)
@@ -3724,7 +3724,7 @@ def cmd_decide(args: argparse.Namespace) -> str:
             raise LedgerError(why)
         decision_id = mint_id(ledger["items"], f"{decisions.PREFIX}{args.parent or utc_today()}/")
         asked = decisions.Question(args.subject, args.option or [], details, args.recommend)
-        item = decisions.new_item(decision_id, asked, args.parent, now())
+        item = decisions.new_item(decision_id, asked, args.parent, now(), STORE.caller_window)
         fields = item["fields"]
         record(
             item,

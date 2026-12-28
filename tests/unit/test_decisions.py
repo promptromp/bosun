@@ -303,10 +303,6 @@ OTHER = "task:2026-12-06/bbbbbb"
 SECOND = "One fixture file, or one per state?"
 
 
-def at(moment: str) -> Any:
-    return mock.patch.object(ledger, "now", return_value=f"2026-12-06T{moment}:00+00:00")
-
-
 def take(task: str, window: str = "") -> None:
     """<task> accepted, and handed to <window> when given."""
     run("upsert", task, "--kind", "task", "--title", "Contract samples")
@@ -323,23 +319,53 @@ def as_window(window: str, **statuses: str) -> Iterator[None]:
         yield
 
 
-def test_a_second_decision_on_the_item_within_30_minutes_is_refused(state: Path) -> None:
-    with at("10:00"):
+@pytest.mark.parametrize(
+    ("first_by", "second_by"), [("orchestrator", "exporter"), ("exporter", "orchestrator")]
+)
+def test_a_decision_on_an_item_where_another_window_has_one_open_is_refused(
+    state: Path, first_by: str, second_by: str
+) -> None:
+    """However old it is: the two that went wrong were eight and a half hours apart."""
+    day_before = mock.patch.object(ledger, "now", return_value="2026-12-05T10:00:00+00:00")
+    with as_window(first_by), day_before:
         first = decide()
     before = items(state)
-    with at("10:30"), pytest.raises(ledger.LedgerError) as refused:
+    assert before[first]["fields"]["window"] == first_by
+    with as_window(second_by), pytest.raises(ledger.LedgerError) as refused:
         decide("one file", "one per state", subject=SECOND)
     said = str(refused.value)
     assert first in said and "Which fixture layout?" in said and " | ".join(OPTIONS) in said
-    assert "use its id" in said and "--another" in said
+    assert f"recorded by {first_by}" in said and "use its id" in said and "--another" in said
     assert items(state) == before
 
 
+def test_a_windows_own_next_decision_is_recorded(state: Path) -> None:
+    with as_window("exporter"):
+        assert decide() != decide(subject=SECOND)
+
+
+def test_from_a_terminal_a_windows_open_decision_refuses(state: Path) -> None:
+    with as_window("exporter"):
+        first = decide()
+    with as_window(""), pytest.raises(ledger.LedgerError, match=first):
+        decide(subject=SECOND)
+
+
+def test_a_decision_with_no_window_on_record_refuses_none(state: Path) -> None:
+    with as_window(""):
+        first = decide()
+    assert "window" not in items(state)[first]["fields"]
+    with as_window("exporter"):
+        assert decide(subject=SECOND).startswith("decision:")
+
+
 def test_another_records_a_separate_question(state: Path) -> None:
-    first = decide()
-    second = decide("one file", "one per state", subject=SECOND, another=True)
+    with as_window("exporter"):
+        first = decide()
+    with as_window("orchestrator"):
+        second = decide("one file", "one per state", subject=SECOND, another=True)
     assert second != first and items(state)[second]["title"] == SECOND
-    with pytest.raises(ledger.LedgerError) as refused:  # both are named: it may repeat either
+    with as_window("reviewer"), pytest.raises(ledger.LedgerError) as refused:  # it may repeat either
         decide(subject="A third?")
     assert first in str(refused.value) and second in str(refused.value)
 
@@ -350,19 +376,20 @@ def test_another_does_not_record_the_same_question_twice(state: Path) -> None:
 
 def test_a_decision_on_another_item_or_on_none_is_not_affected(state: Path) -> None:
     take(OTHER)
-    decide()
-    assert decide(subject=SECOND, parent=OTHER).startswith(f"decision:{OTHER}/")
-    assert decide(subject=SECOND, parent="").startswith("decision:")
-    assert decide(subject="And of no item again?", parent="").startswith("decision:")
-
-
-def test_an_older_or_an_answered_decision_does_not_refuse_the_next(state: Path) -> None:
-    with at("10:00"):
+    with as_window("exporter"):
         decide()
-    with at("10:31"):
-        second = decide(subject=SECOND)
-        run("decided", second, "--choice", OPTIONS[0], "--evidence", "user: 6a")
-        assert decide(subject="A third?").startswith("decision:")
+        decide(subject="Of no item?", parent="")
+    with as_window("orchestrator"):
+        assert decide(subject=SECOND, parent=OTHER).startswith(f"decision:{OTHER}/")
+        assert decide(subject=SECOND, parent="").startswith("decision:")
+
+
+def test_an_answered_decision_does_not_refuse_the_next(state: Path) -> None:
+    with as_window("exporter"):
+        first = decide()
+    run("decided", first, "--choice", OPTIONS[0], "--evidence", "user: 6a")
+    with as_window("orchestrator"):
+        assert decide(subject=SECOND).startswith("decision:")
 
 
 def test_the_orchestrator_is_refused_while_the_items_window_is_busy(state: Path) -> None:
