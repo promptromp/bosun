@@ -311,6 +311,14 @@ def showable(command: str) -> bool:
 
 
 @dataclass(frozen=True)
+class FailedTurn:
+    """A session's last turn, which ended on an API error with no turn begun since."""
+
+    at: datetime
+    text: str  # what the agent said of it, redacted
+
+
+@dataclass(frozen=True)
 class CallEnd:
     """How a person answered an agent's prompt about a call, as the agent itself recorded it once the prompt
     closed (docs/design/phone-relay.md, "What settled a request"): "Allowed" or "Denied" for a permission,

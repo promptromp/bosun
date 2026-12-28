@@ -92,7 +92,8 @@ with check-ins off (`BOSUN_CHECKIN_MINUTES=0`), `BOSUN_EVENTS_WITHOUT_CHECKINS=1
 loop (and the `checkin` window) running for events, the Slack and review watchers and waiting
 alerts, and it never sends a check-in. It
 adds an event for a repo window that has waited `BOSUN_EVENTS_WAITING_SECONDS` at a prompt
-(once per prompt), drops events the orchestrator caused itself, and delivers the rest as one
+(once per prompt), and one for a repo window that stopped on an API error with work unfinished (below),
+drops events the orchestrator caused itself, and delivers the rest as one
 summary through `bosun send --no-item <orchestrator>`:
 
     [bosun events] 2 new from the repo sessions since 10:15. Information from the ledger, the
@@ -307,6 +308,30 @@ an hour (20 minutes / 60 minutes). Replaying a week of real event times, that ro
 deliveries (a third with away mode), with Slack and stuck windows still within minutes. To go back
 toward real time (say "every 5 minutes"), lower the routine debounce and longest wait: 300 / 300.
 
+## A turn that ended on an API error
+
+A repo window's turn can end on an error of the API: "The response stopped arriving", a lost connection, a login or a
+usage limit. The agent then runs and is idle, as after any finished turn. One such window sat with its task
+half done until the orchestrator happened to send it an update (learn:2026-12-27/q9vnar), because nothing looked: events
+read only the status `waiting`, `agent-exited` needs the agent gone, the watchdog's error checks act on a login, a
+usage limit or credit, `ledger-stuck` waits for hours, and the idle windows in `bosun context` leave out one
+that holds a `working` item.
+
+- **What counts.** The window's status is `idle` or `shell` (its turn is over) for 2 minutes, its last turn ended on an
+  API error, and it holds an unfinished item. Each agent's module answers for the turn (`failed_turn`): Claude Code's
+  last main reply in the transcript is an error and no turn began after it (a command such as `/login` begins none);
+  Codex's last turn has `error` in its `task_complete`. `agy` records no such error that we have seen, so its windows are
+  not covered.
+- **Unfinished** is the item the window was at last whose latest activity is neither a report nor `ledger idle`. The
+  ledger's own `working` is not enough: without an explicit mark it lasts only as long as the turn, and most tasks handed
+  over never get one.
+- **What it does.** One `waiting` event per failed turn (`lib/failed_turns.py`, run by `bosun events --once` before the
+  dispatcher; the turns it told are in `state.json`), with the item, the error and `bosun delegate --update`, whose text
+  tells the window to check what is done first. A nudge that fails again is a new turn, so a new event. The **Stuck**
+  section of `bosun context` shows the same line for as long as it lasts, with events off too.
+- **Nothing is sent to the window by itself.** The failed turn may already have made a paid call, and with a login or
+  a usage limit the next turn would fail too.
+
 ## Failure modes
 
 | What | Effect | Handling |
@@ -317,6 +342,7 @@ toward real time (say "every 5 minutes"), lower the routine debounce and longest
 | The prompt hook finds the lock held (a send, a ledger write) | nothing attached to this prompt | the events stay pending for the next prompt or the paste; it waits at most 2 seconds |
 | The prompt hook fails | nothing attached, the prompt goes as typed | always exit 0, the error in `events-<date>.log` |
 | A send crashes after claiming its events | the prompt hook leaves them for 15 minutes | then they are pending again |
+| The check for failed turns fails (an unreadable ledger) | no event for such a window in that run | an `ERROR` line in `events-<date>.log`; the delivery goes on, and the next run checks again |
 | The dispatcher stops (old check-in loop, killed) | events wait for the hourly check-in | the watchdog's `events` check (stalled) |
 | I type into a window while bosun pastes | the combined prompt is recorded as mine | rare; the text shows it |
 | Misattribution in a window holding several items | a decision recorded on the wrong item | also-held listing; `said <id>` finds it from any held item; the policy asks when unclear |
