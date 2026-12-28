@@ -181,7 +181,7 @@
 # my phone at once (the relay's report) and approves nothing when answered:
 #
 #   decide [<parent-id>] --subject TEXT [--option O --option O ...] [--recommend O]
-#          [--details D | --details -]
+#          [--details D | --details -] [--another]
 #                                                record one, open; prints its id first. 2 to 6
 #                                                options, each one line of at most 40 characters
 #                                                with no '|' (the phone's buttons); the rest goes in
@@ -189,7 +189,11 @@
 #                                                written: the phone's star. No --option: a question I answer
 #                                                in my words (a budget, a name). The same open
 #                                                question again changes nothing. --question is
-#                                                --subject
+#                                                --subject. Refused, naming what is there, when the
+#                                                item has an open decision that another window
+#                                                recorded (its own next ones pass), or when the orchestrator asks while the window
+#                                                holding the item is busy (it records its own in
+#                                                its report): --another records a separate question
 #   decided <id> --choice TEXT --evidence 'user: <my words>'
 #                                                my answer in chat (-> decided; again before the
 #                                                hand-over: the answer updated); says where it goes

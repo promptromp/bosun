@@ -104,8 +104,11 @@ class Question:
     recommended: str | None = None
 
 
-def new_item(decision_id: str, asked: Question, parent: str | None, at: str) -> dict[str, Any]:
-    """The decision item, open, before its `created` history entry."""
+def new_item(
+    decision_id: str, asked: Question, parent: str | None, at: str, window: str = ""
+) -> dict[str, Any]:
+    """The decision item, open, before its `created` history entry; <window>: the bosun window that records it
+    ("" from a terminal)."""
     subject = asked.subject
     fields: dict[str, Any] = {"subject": subject, "options": [option.strip() for option in asked.options]}
     if asked.recommended:
@@ -114,6 +117,8 @@ def new_item(decision_id: str, asked: Question, parent: str | None, at: str) -> 
         fields["details"] = asked.details
     if parent:
         fields["parent"] = parent
+    if window:
+        fields["window"] = window
     return {
         "id": decision_id,
         "kind": KIND,
@@ -146,6 +151,45 @@ def same_open(
             and " ".join(str(item.get("title") or "").split()).casefold() == wanted
         ),
         None,
+    )
+
+
+ANOTHER = "--another"
+
+
+def open_from_others(items: Iterable[Mapping[str, Any]], parent: str, window: str) -> list[Mapping[str, Any]]:
+    """The open decisions of <parent> that another window than <window> recorded, however old, oldest first.
+    The orchestrator and the window holding the work both record the question a report or a last reply leaves
+    (learn:2026-12-27/v8rwrf), while a window's own next decision is a separate one. One with no window on
+    record (from a terminal, or recorded before bosun kept it) counts for none."""
+    found = [
+        item
+        for item in items
+        if is_decision(item)
+        and item.get("state") == OPEN
+        and (item.get("fields") or {}).get("parent") == parent
+        and (item.get("fields") or {}).get("window") not in (None, "", window)
+    ]
+    return sorted(found, key=lambda item: str(item["created_at"]))
+
+
+def duplicate_text(parent: str, others: Sequence[Mapping[str, Any]]) -> str:
+    """Why `decide` records no second decision on <parent>: the open ones it is likely to repeat."""
+    return "\n".join(
+        [
+            f"{parent} already has an open decision that another window recorded; nothing was recorded:",
+            *(f"  {line(item)}  (recorded by {item['fields']['window']})" for item in others),
+            f"If it asks the same, use its id. For a separate question, run this again with {ANOTHER}.",
+        ]
+    )
+
+
+def busy_text(parent: str, window: str) -> str:
+    """Why the orchestrator records no decision on <parent> while <window>, which holds it, is busy."""
+    return (
+        f"{window}, the window holding {parent}, is busy, and it records its own decisions in its report; "
+        "nothing was recorded. Wait for that report. For a question its report does not cover, run this "
+        f"again with {ANOTHER}."
     )
 
 

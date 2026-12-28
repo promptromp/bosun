@@ -304,6 +304,12 @@ in your own words (a budget, a name) takes no options:
 
     bosun ledger decide '<item id>' --subject 'What budget for the paid live runs?' --details '<what they cost>'
 
+The same question should not reach you twice, once from the window and once from the orchestrator. So `decide` refuses
+a decision on an item where another window (or the orchestrator) already has one open, however old, and prints that
+one's id, subject and options; a window's own next decision on the item passes. It also refuses the orchestrator while
+the window holding the item is busy, since that window records its own decisions in its report. `--another` records a
+separate question in both cases.
+
 A decision reaches your phone at once with the relay on: a card with its options as buttons, where you can also
 answer in your own words, by voice or typed ([the phone app](phone-app.md#waiting)). The orchestrator also lists it
 under **Needs your approval** until you answer. Your answer, in chat or on the phone, makes it `decided`, and the

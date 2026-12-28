@@ -269,6 +269,11 @@ over the watchdog's own `stuck_candidates`), and the chores act on each line and
 lists it after 24 hours with no report, with the `bosun delegate --update` that asks for one, unless it waits:
 outreach, a decision, a blocker, or a last update that says to wait.
 
+**Done (2026-12-28): a second decision on one question is refused.** The orchestrator and a repo window both put the
+same question to the owner (learn:2026-12-27/v8rwrf). `bosun ledger decide` now refuses when another window has a
+decision open on the item, or when the orchestrator asks while the item's window is busy, and says which decision to
+use; `--another` records a separate question.
+
 **Done (2026-12-27): a delegated task told to wait raises no `ledger-stuck` alert.** Only the `accepted` list above
 read whether the last update says to wait; the alert, and the delegated lines of **Stuck**, did not, so a task told
 "Wait for my go on Monday; no need to report before then" alerted after 8 hours (learn:2026-12-25/r0x7x3). Both now
