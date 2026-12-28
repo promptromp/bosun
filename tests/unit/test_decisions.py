@@ -3,6 +3,7 @@ to me with its options (docs/design/phone-relay.md, "Decisions on the phone"), i
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -314,10 +315,12 @@ def take(task: str, window: str = "") -> None:
         run("record-delegation", task, "--window", window, "--task", "new-work")
 
 
-def as_window(window: str, **statuses: str) -> Any:
+@contextlib.contextmanager
+def as_window(window: str, **statuses: str) -> Iterator[None]:
     """Commands run in <window>; the windows' agents have <statuses>."""
-    ledger.STORE.caller_window, ledger.STORE.orchestrator = window, "orchestrator"
-    return mock.patch.object(ledger, "STATUS_OF", statuses.get)
+    caller = mock.patch.multiple(ledger.STORE, caller_window=window, orchestrator="orchestrator")
+    with caller, mock.patch.object(ledger, "STATUS_OF", statuses.get):
+        yield
 
 
 def test_a_second_decision_on_the_item_within_30_minutes_is_refused(state: Path) -> None:
@@ -393,6 +396,12 @@ def test_the_orchestrator_records_one_once_the_window_is_not_busy(state: Path, s
 def test_the_window_itself_and_a_terminal_record_while_it_is_busy(state: Path, window: str) -> None:
     take(OTHER, window="exporter")
     with as_window(window, exporter="busy"):
+        assert decide(parent=OTHER).startswith("decision:")
+
+
+def test_the_orchestrator_records_one_on_an_item_it_holds_itself(state: Path) -> None:
+    take(OTHER, window="orchestrator")
+    with as_window("orchestrator", orchestrator="busy"):
         assert decide(parent=OTHER).startswith("decision:")
 
 

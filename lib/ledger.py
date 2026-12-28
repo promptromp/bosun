@@ -3703,7 +3703,9 @@ def repeat_problem(items: Mapping[str, Item], parent_id: str) -> str | None:
     if not STORE.orchestrator or STORE.caller_window != STORE.orchestrator:
         return None
     window, _ = held_where(items[parent_id], items)
-    return decisions.busy_text(parent_id, window) if window and STATUS_OF(window) == "busy" else None
+    if window in ("", STORE.orchestrator):  # its own turn runs while it asks: there is no report to wait for
+        return None
+    return decisions.busy_text(parent_id, window) if STATUS_OF(window) == "busy" else None
 
 
 def cmd_decide(args: argparse.Namespace) -> str:
