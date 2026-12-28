@@ -207,7 +207,8 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   prompts are mine), `lib/hook.py` + `libexec/bosun-hook` (the repo sessions'
   UserPromptSubmit hook, installed by `bosun launch` through `repo_session_settings`),
   `lib/events.py` + `libexec/bosun-events` (the queue and the dispatcher the check-in loop
-  runs), `lib/redact.py` (shared with learning). The Slack watcher (behind
+  runs), `lib/failed_turns.py` (a repo window whose last turn ended on an API error with work unfinished: its event,
+  queued before the dispatcher, and its line in Stuck), `lib/redact.py` (shared with learning). The Slack watcher (behind
   `BOSUN_SLACK_WATCH_ENABLED`): `lib/slack_watch.py` + `libexec/bosun-slack-watch` (the
   read-only headless call, checking its JSON, the `slack` events), its prompt
   `orchestrator/slack-watch.md`; `lib/awake.py` is the awake window it shares with the watchdog.

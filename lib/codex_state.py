@@ -106,7 +106,7 @@ import sys
 import tomllib
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +119,7 @@ from agent_files import (
     NOT_FOUND,
     Command,
     Conversation,
+    FailedTurn,
     Found,
     LaunchSettings,
     Profile,
@@ -140,6 +141,7 @@ from agent_files import (
     write_atomically,
 )
 from codex_panes import others_without_keys
+from redact import redact
 from screen_text import NBSP, SGR, is_rule, panes, visible
 
 
@@ -399,8 +401,8 @@ def epoch_ms(timestamp: object) -> int | None:
         return None
 
 
-def turn_state(rollout: Path) -> tuple[str, int | None]:
-    """Whether a turn is running in <rollout> (idle or busy), and since when, epoch milliseconds."""
+def last_turn_entry(rollout: Path) -> dict[str, Any] | None:
+    """The latest entry of <rollout> that begins or ends a turn."""
     for line in reversed_lines(rollout):
         if TURN_MARKER.search(line) is None:
             continue
@@ -409,11 +411,30 @@ def turn_state(rollout: Path) -> tuple[str, int | None]:
         except ValueError:
             continue
         kind = (entry.get("payload") or {}).get("type") if isinstance(entry, dict) else None
-        if kind == TURN_STARTED:
-            return BUSY, epoch_ms(entry.get("timestamp"))
-        if kind in TURN_ENDED:
-            return IDLE, epoch_ms(entry.get("timestamp"))
-    return IDLE, None
+        if kind == TURN_STARTED or kind in TURN_ENDED:
+            return dict(entry)
+    return None
+
+
+def turn_state(rollout: Path) -> tuple[str, int | None]:
+    """Whether a turn is running in <rollout> (idle or busy), and since when, epoch milliseconds."""
+    entry = last_turn_entry(rollout)
+    if entry is None:
+        return IDLE, None
+    status = BUSY if entry["payload"]["type"] == TURN_STARTED else IDLE
+    return status, epoch_ms(entry.get("timestamp"))
+
+
+def failed_turn(entry: Mapping[str, Any]) -> FailedTurn | None:
+    """The last turn of the running session in <entry>, when it ended with an error: `task_complete` with
+    `error` set, {"message", "codex_error_info"} (docs/design/harnesses.md)."""
+    ended = last_turn_entry(Path(str(entry.get("transcript"))))
+    error = ended["payload"].get("error") if ended else None
+    at = epoch_ms(ended.get("timestamp")) if ended else None
+    if not error or at is None:
+        return None
+    text = error.get("message") if isinstance(error, dict) else error
+    return FailedTurn(datetime.fromtimestamp(at / 1000, UTC), redact(str(text or "")))
 
 
 def program_version(program: Path) -> str | None:

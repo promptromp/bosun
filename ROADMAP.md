@@ -275,6 +275,12 @@ read whether the last update says to wait; the alert, and the delegated lines of
 ask `lib/told_to_wait.py`: a sentence that opens with the wait counts anywhere in the last update, also in one that
 asks for a report later (the owner's choice), and a report made meanwhile is still listed.
 
+**Done (2026-12-28): a repo window that stopped on an API error with work unfinished is reported.** Such a window is
+idle, so nothing looked at it: one sat half done until an update happened to reach it (learn:2026-12-27/q9vnar). Two
+minutes on, one `[bosun events]` line per failed turn now names the window, the item, the error and the command that
+asks it to check what is done and carry on, and **Stuck** shows the same line (`lib/failed_turns.py`). Nothing is sent
+again by itself. Open: `agy`, whose records we have not seen such an error in.
+
 **Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
 window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the
 Mac, those helpers leave the pane's shell at once (launchd adopts them), and on the mornings before the same restarts

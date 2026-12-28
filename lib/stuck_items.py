@@ -15,6 +15,9 @@ REPORT_HOURS since it was accepted, last updated or last taken up. Left out: one
 open decision, an open item it is blocked by, or a last update that says to wait), and one no window holds,
 which is backlog.
 
+First of all, one line per repo window whose last turn ended on an API error while it holds unfinished work
+(lib/failed_turns.py), the same line as its `[bosun events]` one, so a check-in finds it with events off too.
+
 Run with the watchdog's settings in the environment (`WATCHDOG_SETTINGS` in lib/common.sh), as
 `bosun context` does; BOSUN_WATCHDOG_NOW sets the time for tests.
 """
@@ -24,11 +27,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
 import activity
+import failed_turns
 import ledger
 import lineage
 import told_to_wait
@@ -118,22 +122,39 @@ def silent_line(now: datetime, item: dict[str, Any]) -> str | None:
 
 
 def section(
-    config: watchdog.Config, now: datetime, by_id: dict[str, dict[str, Any]], idle: Collection[str] = ()
+    config: watchdog.Config,
+    now: datetime,
+    by_id: dict[str, dict[str, Any]],
+    idle: Collection[str] = (),
+    failed: Sequence[str] = (),
 ) -> list[str]:
-    """The section's lines; <idle>: the repo windows whose agent is idle now."""
+    """The section's lines; <idle>: the repo windows whose agent is idle now; <failed>: failed_lines."""
 
     def ordered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return sorted(items, key=lambda i: str(i["id"]))
 
     lines = [item_line(config, now, item) for item in ordered(watchdog.stuck_candidates(by_id))]
     lines += [silent_line(now, item) for item in ordered(held_and_accepted(by_id, idle))]
-    return [line for line in lines if line] or [NONE]
+    return [*failed, *(line for line in lines if line)] or [NONE]
+
+
+def agent_windows(lines: str) -> list[tuple[str, int]]:
+    """The windows of <lines> ("<name><TAB><agent pid>", window_agent_pids) that run an agent."""
+    pairs = (line.split("\t") for line in lines.splitlines())
+    return [(pair[0], int(pair[1])) for pair in pairs if len(pair) > 1 and pair[1].isdigit()]
+
+
+def failed_lines(windows: Iterable[tuple[str, int]], now: datetime, by_id: dict[str, Any]) -> list[str]:
+    """A line per window of <windows> that stopped on an API error with work unfinished: the events' own."""
+    found = failed_turns.stopped(windows, now, by_id.values)
+    return [f"- {one.window} is {one.summary()}" for one in found]
 
 
 def main(argv: Sequence[str] = ()) -> int:
     parser = argparse.ArgumentParser(description="bosun context's Stuck section")
     parser.add_argument("--idle-windows", default="", help="the idle repo windows' names, one per line")
-    idle = parser.parse_args(argv).idle_windows.splitlines()
+    parser.add_argument("--agents", default="", help="lines of a window's name, a tab, its agent's pid")
+    args = parser.parse_args(argv)
     try:
         config = watchdog.Config.from_env(os.environ)
         now = watchdog.current_time(os.environ.get("BOSUN_WATCHDOG_NOW"))
@@ -142,7 +163,9 @@ def main(argv: Sequence[str] = ()) -> int:
     except (watchdog.ConfigError, ledger.LedgerError) as exc:
         print(f"(could not read it: {exc})")
         return 0
-    print("\n".join(section(config, now, by_id, idle)))
+    windows = [w for w in agent_windows(args.agents) if w[0] != config.orchestrator]
+    failed = failed_lines(windows, now, by_id)
+    print("\n".join(section(config, now, by_id, args.idle_windows.splitlines(), failed)))
     return 0
 
 

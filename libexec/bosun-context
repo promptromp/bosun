@@ -9,7 +9,8 @@
 # tmux windows with each one's agent and status, the owner/repo -> directory map (limited to
 # BOSUN_REPO_MASK), the open ledger items with pending proposals, the items nobody moved on (Stuck: a delegated
 # one whose report nobody acted on or with no report for BOSUN_WATCHDOG_DELEGATED_HOURS awake hours, and an
-# accepted task that an idle or idle-bg window holds with no report for 24 hours), what waits on me as my phone shows it
+# accepted task that an idle or idle-bg window holds with no report for 24 hours; and a repo window whose last turn
+# ended on an API error with work unfinished), what waits on me as my phone shows it
 # (bosun phone waiting), the windows waiting at a permission prompt or question (bosun phone asks), and the end of the
 # screen of each repo window that is idle (or idle-bg) and holds no working item: its last reply may ask me
 # to decide something that no report or prompt carries.
@@ -88,14 +89,15 @@ echo
 echo "## Open ledger items"
 "$BOSUN" ledger list --open
 echo
-echo "## Stuck: items nobody moved on (delegated: a report not acted on, or no report for hours; accepted: held by an idle window with no report for a day)"
-echo "(Each line is pending until it is gone: act on each in this run, by settling the item's state, bringing its open points to me, or asking its window for a report.)"
+echo "## Stuck: items nobody moved on (delegated: a report not acted on, or no report for hours; accepted: held by an idle window with no report for a day; or a window whose last turn ended on an API error with work unfinished)"
+echo "(Each line is pending until it is gone: act on each in this run, by settling the item's state, bringing its open points to me, asking its window for a report, or, for a turn that ended on an API error, running the command its line ends with once the window can work again.)"
 idle="$(session_exists && idle_windows)"
+agents="$(session_exists && window_agent_pids)"
 # lib/stuck_items.py reads the watchdog's settings (load_config does not export them).
 watchdog_env=()
 # shellcheck disable=SC2086  # one name per word, on purpose
 while IFS= read -r line; do watchdog_env+=("$line"); done < <(settings_lines $WATCHDOG_SETTINGS)
-env "${watchdog_env[@]}" python3 "$BOSUN_ROOT/lib/stuck_items.py" --idle-windows "$idle" || echo "(could not read it)"
+env "${watchdog_env[@]}" python3 "$BOSUN_ROOT/lib/stuck_items.py" --idle-windows "$idle" --agents "$agents" || echo "(could not read it)"
 echo
 echo "## What waits on me, as my phone shows it (bosun phone waiting)"
 echo "(The phone's list of proposals and decisions, from the same ledger: what waits on me is this list, plus a window waiting at a prompt. What the ledger holds but the phone leaves out is listed below it, with why.)"

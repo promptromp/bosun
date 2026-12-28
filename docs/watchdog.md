@@ -125,7 +125,9 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   what this check leaves out: a task you asked for in a window itself (`accepted`, held by that window, never
   `delegated`) once the window is idle and there was no report for 24 hours, with the command that asks for one. Not
   a task that waits: for outreach, a decision, an item it is blocked by, or because its last update says so, by the
-  same rule. Those lines are no alert.
+  same rule. And a repo window whose last turn ended on an API error ("The response stopped arriving", a login, a usage
+  limit) with work unfinished, once it has been idle for 2 minutes, with the command that tells it to carry on; the same
+  line goes to the orchestrator as an event. Claude Code and Codex windows only. Those lines are no alert.
 - **`long-shell`**: the orchestrator or a repo window. Meanwhile `refresh` does not restart that Claude. Turns in
   between (a check-in, an event) do not end it; any other status does (0 turns it off).
 - **`learn`**: with `BOSUN_LEARN_ENABLED=1`. Not on a day its job was loaded after `BOSUN_LEARN_AT`
