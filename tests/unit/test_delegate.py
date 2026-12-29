@@ -172,6 +172,80 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(text.startswith("Ledger ids: slack:C1/1, slack:C1/2\nAsk: the ask"))
 
 
+LEARNED = "learn:2026-03-02/aaaaaa"
+SPAWNED = "task:2026-03-03/bbbbbb"
+
+
+class ReplayFirstTest(unittest.TestCase):
+    """A task that builds a change learning proposed to bosun's code says to replay the rule on its own case
+    first: one was built with a 30-minute limit for two decisions 508 minutes apart."""
+
+    def setUp(self) -> None:
+        clean = {k: v for k, v in os.environ.items() if k != "BOSUN_CONFIG_DIR"}
+        self.patch(mock.patch.dict("os.environ", clean, clear=True))
+        self.ledger: dict[str, dict[str, Any]] = {
+            LEARNED: self.item(LEARNED, "learning", "proposed", fields={"target": "repo-change"}),
+            SPAWNED: self.item(
+                SPAWNED, "task", "accepted", links=[{"rel": "spawned_from", "id": LEARNED, "at": "T0"}]
+            ),
+        }
+        self.patch(mock.patch.object(delegate, "ledger", side_effect=self.answer))
+
+    def patch(self, patcher: Any) -> None:
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def item(item_id: str, kind: str, state: str, **more: object) -> dict[str, Any]:
+        return {"id": item_id, "kind": kind, "state": state, "title": "t", "fields": {}, **more}
+
+    def answer(self, *argv: str) -> mock.Mock:
+        found = self.ledger.get(argv[1])
+        return completed(stdout=json.dumps(found)) if found else completed(1, stderr="ledger: no such item")
+
+    def printed(self, *ids: str) -> str:
+        named = [word for item_id in ids for word in ("--id", item_id)]
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            code = delegate.main(["new-work", *named, "--ask", "a limit on decisions", "--print"])
+        self.assertEqual(code, 0)
+        return out.getvalue()
+
+    def test_a_task_spawned_from_a_repo_change_learning_starts_with_the_replay(self) -> None:
+        text = self.printed(SPAWNED)
+        self.assertIn(
+            f"\nBefore you build {SPAWNED} (learning change {LEARNED}; its evidence: bosun ledger show "
+            f"'{LEARNED}'): First replay the proposed rule on the case it was made for. If it would not have "
+            "caught it, report that with an alternative before you build it.\n",
+            text,
+        )
+        self.assertLess(text.index(delegate.REPLAY_FIRST), text.index("New work"))  # in the header
+
+    def test_of_several_items_only_the_learned_ones_are_named(self) -> None:
+        other = "task:2026-03-03/cccccc"
+        self.ledger[other] = self.item(other, "task", "accepted")
+        text = self.printed(SPAWNED, other)
+        self.assertEqual(text.count(delegate.REPLAY_FIRST), 1)
+        self.assertNotIn(f"build {other}", text)
+
+    def test_other_tasks_say_nothing_of_it(self) -> None:
+        cases = {
+            "another target": self.item(LEARNED, "learning", "proposed", fields={"target": "setup"}),
+            "a learning the ledger lost": None,
+        }
+        for why, source in cases.items():
+            with self.subTest(why):
+                self.ledger.pop(LEARNED, None)
+                self.ledger.update({LEARNED: source} if source else {})
+                self.assertNotIn(delegate.REPLAY_FIRST, self.printed(SPAWNED))
+        self.ledger[SPAWNED]["links"] = [{"rel": "related", "id": LEARNED, "at": "T0"}]
+        self.assertNotIn(delegate.REPLAY_FIRST, self.printed(SPAWNED))
+
+    def test_a_task_moved_to_another_window_keeps_it(self) -> None:
+        delegation = {"task": "new-work", "window": "old", "at": "T0", "ask": "a limit"}
+        text = delegate.render_moved_task(SPAWNED, delegation, "more", "new")
+        self.assertIn(delegate.REPLAY_FIRST, text)
+
+
 class PackTest(unittest.TestCase):
     """A brief carries what the ontology says about its repo and area (BOSUN_KNOWLEDGE_ENABLED)."""
 
@@ -1008,13 +1082,9 @@ class MoveTest(unittest.TestCase):
     def move(
         self, argv: list[str], sends: list[int], delegation: dict[str, Any] = MOVABLE, harness: str = "claude"
     ) -> tuple[mock.Mock, mock.Mock, str, str]:
-        record = mock.Mock(
-            side_effect=lambda *a: (
-                completed(stdout=json.dumps(delegation))
-                if a[0] == "delegation"
-                else completed(stdout="ok: moved")
-            )
-        )
+        shown = {"id": "slack:C1/1", "kind": "mention", "state": "triaged", "fields": {}}
+        answers = {"delegation": json.dumps(delegation), "show": json.dumps(shown)}
+        record = mock.Mock(side_effect=lambda *a: completed(stdout=answers.get(a[0], "ok: moved")))
         with (
             mock.patch.object(delegate, "ledger", record),
             mock.patch.object(delegate, "send", side_effect=sends) as send,
@@ -1241,7 +1311,7 @@ class AttachTest(WindowFolderCase):
             with (
                 self.subTest(sent=sent),
                 mock.patch.object(delegate, "window_entry", return_value=self.entry("claude")),
-                mock.patch.object(delegate, "check_ids", return_value=[]),
+                mock.patch.object(delegate, "check_ids", return_value={}),
                 mock.patch.object(delegate, "check_not_awaiting"),
                 mock.patch.object(delegate, "brief_pack", return_value=""),
                 mock.patch.object(delegate, "send", side_effect=[sent]) as send,
@@ -1351,7 +1421,7 @@ class PhotosTest(WindowFolderCase):
         ]
         with (
             mock.patch.object(delegate, "window_entry", return_value=self.entry("agy")),
-            mock.patch.object(delegate, "check_ids", return_value=[]),
+            mock.patch.object(delegate, "check_ids", return_value={}),
             mock.patch.object(delegate, "check_not_awaiting"),
             mock.patch.object(delegate, "send") as send,
             self.assertRaisesRegex(
@@ -1368,7 +1438,7 @@ class PhotosTest(WindowFolderCase):
         argv = ["investigate", "--id", self.ITEM, "--ask", "a", "--window", "acme-api"]
         with (
             mock.patch.object(delegate, "window_entry", return_value=self.entry("claude")),
-            mock.patch.object(delegate, "check_ids", return_value=[]),
+            mock.patch.object(delegate, "check_ids", return_value={}),
             mock.patch.object(delegate, "check_not_awaiting"),
             mock.patch.object(delegate, "brief_pack", return_value=""),
             mock.patch.object(delegate, "send", return_value=1) as send,

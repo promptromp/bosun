@@ -18,10 +18,12 @@ from pathlib import Path
 from typing import Any
 
 import agent_state
+import approvals
 import decisions
 import delegate_attach
 import knowledge_query
 import knowledge_store
+import lineage
 import phone_photos
 import workstreams
 
@@ -69,6 +71,7 @@ OUTREACH_KIND = "outreach"
 ANSWERED_PREFIXES = (OUTREACH_PREFIX, decisions.PREFIX)
 # Tasks (ledger kind task) are handed over once I accepted them; record-delegation moves them on.
 TASK_KIND = "task"
+LEARNING_PREFIX = "learn:"
 DIRECT_TASK = "direct"  # lib/ledger.py's: the task of an item a window took on itself (ledger working)
 TASK_DELEGABLE = ("accepted", "delegated")
 STATE_CHANGE = " -> "  # in the ledger's output when recording the delegation moved the item on
@@ -296,6 +299,49 @@ def check_ids(ids: list[str], chosen: list[Task]) -> dict[str, dict[str, Any]]:
     return items
 
 
+# ---- the replay first, for a change learning proposed ---------------------------------------------------
+
+REPO_CHANGE = "repo-change"  # a learning change's target: bosun's own code (learn.TARGETS)
+REPLAY_FIRST = (
+    "First replay the proposed rule on the case it was made for. If it would not have caught it, report "
+    "that with an alternative before you build it."
+)
+
+
+def item_if_known(item_id: str) -> dict[str, Any]:
+    """The ledger item, {} when it cannot be read: a brief goes without its line before it fails over it."""
+    try:
+        return ledger_item(item_id)
+    except DelegateError:
+        return {}
+
+
+def is_repo_change(item: Mapping[str, Any]) -> bool:
+    fields = item.get("fields") or {}
+    return item.get("kind") == approvals.LEARNING_KIND and fields.get("target") == REPO_CHANGE
+
+
+def repo_change_of(item: Mapping[str, Any]) -> str:
+    """The learning change to bosun's code that <item> is, or was spawned from; "" for any other item."""
+    if is_repo_change(item):
+        return str(item["id"])
+    links = [link for link in item.get("links") or [] if link.get("rel") == lineage.SPAWNED_FROM]
+    sources = [source for link in links if (source := str(link.get("id"))).startswith(LEARNING_PREFIX)]
+    return next((source for source in sources if is_repo_change(item_if_known(source))), "")
+
+
+def replay_lines(items: Mapping[str, Mapping[str, Any]]) -> str:
+    """A line for each of <items> that builds a repo-change learning (REPLAY_FIRST), "" for none. Learning
+    writes a rule from a digest it cannot test, and one was built that would have missed its own case."""
+    found = [(item_id, repo_change_of(item)) for item_id, item in items.items()]
+    return "\n".join(
+        f"Before you build {item_id} (learning change {source}; its evidence: bosun ledger show '{source}'): "
+        f"{REPLAY_FIRST}"
+        for item_id, source in found
+        if source
+    )
+
+
 # ---- what the ontology says about the work ------------------------------------------------------------
 
 KNOWLEDGE_KEY = "BOSUN_KNOWLEDGE_ENABLED"
@@ -438,7 +484,8 @@ def check_not_awaiting(ids: list[str]) -> None:
 
 
 def header_lines(args: argparse.Namespace) -> list[str]:
-    """The task's header: ledger ids, link, requester, ask, details, and the attachments' copies."""
+    """The task's header: ledger ids, link, requester, ask, details, the replay a learning change starts with,
+    and the attachments' copies."""
     header = [f"Ledger id{'s' if len(args.id) > 1 else ''}: {', '.join(args.id)}"]
     if args.link:
         header.append(f"Link: {args.link}")
@@ -447,6 +494,8 @@ def header_lines(args: argparse.Namespace) -> list[str]:
     header.append(f"Ask: {args.ask}")
     if args.details:
         header.append(f"Details: {args.details}")
+    if getattr(args, "replay", ""):
+        header.append(args.replay)
     if getattr(args, "attached", ""):
         header.append(args.attached)
     return header
@@ -763,6 +812,7 @@ def render_moved_task(item_id: str, delegation: dict[str, Any], details: str, wi
         requester=delegation.get("requester"),
         ask=delegation.get("ask") or f"(not recorded; see bosun ledger show {item_id})",
         details=delegation.get("details"),
+        replay=replay_lines({item_id: item_if_known(item_id)}),
     )
     model, effort = task_model_effort(chosen, None, None) if chosen else (SESSION, SESSION)
     wants_own_settings = (model, effort) != (SESSION, SESSION)
@@ -968,6 +1018,7 @@ def main(argv: list[str]) -> int:
     if args.details:
         args.details = read_details(args.details)
     items = check_ids(args.id, chosen)
+    args.replay = replay_lines(items)
     if target_window(args) and not args.again:
         check_not_awaiting(args.id)
     listed, copies = attach_for(args)
