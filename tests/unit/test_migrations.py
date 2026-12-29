@@ -93,10 +93,10 @@ class MigrationTest(unittest.TestCase):
     def from_fixture(self, name: str = "ledger-1.json") -> None:
         shutil.copy(FIXTURES / name, self.ledger_file())
 
-    def make_journaled_ledger(self) -> None:
-        """A ledger of format 1 with a journal, made by real writes of a bosun that wrote format 1."""
+    def make_journaled_ledger(self, version: int = 1) -> None:
+        """A ledger of format <version> with a journal, made by real writes of a bosun that wrote it."""
         ledger.configure(self.ctx.state_dir)
-        with mock.patch.object(ledger, "LEDGER_FORMAT", 1):
+        with mock.patch.object(ledger, "LEDGER_FORMAT", version):
             for number in (12, 14):
                 self.ledger_write("upsert", f"review:acme/exporter#{number}", "--kind", "review-request")
 
@@ -345,6 +345,21 @@ class TestLedger(MigrationTest):
         self.assertEqual(json.loads(self.ledger_file().read_text())["items"], items)
         found = ledger.validate_unlocked(self.ctx.state_dir)
         self.assertEqual([f["detail"] for f in found], [validation.NO_JOURNAL_YET])
+
+    def test_a_journaled_ledger_of_format_2_goes_to_format_3_alone(self) -> None:
+        self.make_journaled_ledger(2)
+        review = "review:acme/exporter#12"
+        with mock.patch.object(ledger, "LEDGER_FORMAT", 2):
+            self.ledger_write("propose", review, "review it", "--recap", "What: a review.\nYes: done.")
+        items = ledger.load_at(self.ctx.state_dir)["items"]
+        self.assertEqual(migrations.run(self.ctx), self.CHANGED[1:])
+        self.assertEqual(ledger.store_format(self.ctx.state_dir), 3)
+        self.assertEqual(ledger.load_at(self.ctx.state_dir)["items"], items)
+        self.assertEqual(ledger.validate_unlocked(self.ctx.state_dir), [])
+        self.ledger_write("propose", review, "review it", "--needs-unlocked-mac")
+        self.assertEqual(ledger.validate_unlocked(self.ctx.state_dir), [])
+        proposal = ledger.load_at(self.ctx.state_dir)["items"][review]["proposal"]
+        self.assertIs(proposal["needs_unlocked_mac"], True)
 
     def test_a_journaled_ledger_goes_to_format_3_and_takes_the_new_fields(self) -> None:
         self.make_journaled_ledger()

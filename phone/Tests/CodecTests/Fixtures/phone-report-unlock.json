@@ -1,0 +1,52 @@
+{
+  "asks": [
+    {
+      "body": "approved, waits for the Mac to be unlocked since Fri 04 Dec 09:20",
+      "category": "ASK_AT_MAC",
+      "effect": "Unlock the Mac: the orchestrator is then told at once, and hands the approved step over.",
+      "held": true,
+      "heldUntil": null,
+      "id": "unlock:77322bd1d4cc5ff7bda79256bb4d7446:053f6a5f6224a577",
+      "item": "task:2026-12-04/b7q2xn",
+      "kind": "dialog",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:20:00Z",
+      "takesText": false,
+      "title": "Unlock the Mac: TestFlight build 38",
+      "variant": "active",
+      "window": "orchestrator"
+    }
+  ],
+  "contract": 1,
+  "mac": {
+    "id": "acme-laptop",
+    "name": "acme-laptop",
+    "status": {
+      "activity": [
+        {
+          "doing": "agent exited 10:12 (status 0)",
+          "since": "2026-12-04T09:12:00Z",
+          "state": "exited",
+          "window": "acme-tools"
+        }
+      ],
+      "agents": [],
+      "bosunVersion": "2026.12.1",
+      "name": "Acme laptop",
+      "running": true,
+      "schedule": {
+        "awakeUntil": "18:00",
+        "days": "MTWRF",
+        "start": "09:00",
+        "startAtLogin": true
+      },
+      "since": "2026-12-04T08:00:00Z",
+      "version": 1,
+      "windows": []
+    }
+  },
+  "watch": [
+    "/Users/me/.local/state/bosun/signals"
+  ]
+}

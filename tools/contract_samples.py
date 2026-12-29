@@ -60,6 +60,7 @@ from phone_report import (
     ProposalFacts,
     SettledFacts,
     ThreadFacts,
+    UnlockFacts,
     WindowFacts,
 )
 
@@ -712,6 +713,23 @@ DECISION_FACTS = replace(
 )
 
 
+# The sample's Mac with an approved step that waits for it to be unlocked (docs/design/events.md, "The Mac is
+# unlocked"): a dialog, so an app from before it shows it too.
+UNLOCK_FACTS = replace(
+    SAMPLE_FACTS,
+    window="orchestrator",
+    windows=(),
+    unlocks=(
+        UnlockFacts(
+            item_id="task:2026-12-04/b7q2xn",
+            title="TestFlight build 38",
+            said="approved, waits for the Mac to be unlocked since Fri 04 Dec 09:20",
+            approved_at=_at("09:20:00"),
+        ),
+    ),
+)
+
+
 # The sample's Mac with what I composed on the phone: an item handed to a window, with its PR and a thread,
 # and one that reached the Mac late, waiting on my Approve (docs/design/phone-relay.md, "Compose on the
 # phone").
@@ -798,6 +816,7 @@ def phone_samples() -> dict[str, Any]:
         "phone-report-command.json": phone_report.report(_command_facts()),
         "phone-report-decision.json": phone_report.report(DECISION_FACTS),
         "phone-report-compose.json": phone_report.report(COMPOSE_FACTS),
+        "phone-report-unlock.json": phone_report.report(UNLOCK_FACTS),
     }
 
 
