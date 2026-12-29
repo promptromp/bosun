@@ -1959,7 +1959,7 @@ check "--since accepts a date" grep -qx -- "--updated=>=2026-05-01" "$WORK/fake-
 check "--since rejects nonsense" fails_with "bad window" "$BOSUN" my-prs --since soon
 rm "$HOME/.local/bin/gh"
 
-section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,libexec/bosun-ledger,lib/phone_waiting.py,lib/stuck_items.py,lib/installed_version.py'
+section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,libexec/bosun-ledger,lib/phone_waiting.py,lib/stuck_items.py,lib/installed_version.py,lib/unlock_watch.py'
 printf '#!/bin/sh\necho octo-me\n' >"$HOME/.local/bin/gh"
 chmod +x "$HOME/.local/bin/gh"
 for slug in acme/api personal/x; do
@@ -3569,7 +3569,7 @@ check "its login works, so check-ins go to it again, as on a usage limit" bash -
 rm -f "$ORCH_TRANSCRIPT" "$BOSUN_STATE_DIR/login.json" "$BOSUN_STATE_DIR/watchdog.json"
 printf '{"pid":%d,"status":"busy","version":"2.0.0","statusUpdatedAt":%d,"name":"orch"}' "$orch_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$orch_pid.json"
 
-section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger,lib/events.py,lib/failed_turns.py'
+section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger,lib/events.py,lib/failed_turns.py,lib/unlock_watch.py,libexec/bosun-context'
 EV() { BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_DEBOUNCE_SECONDS=0 BOSUN_EVENTS_MIN_IDLE_SECONDS=60 BOSUN_SEND_DRY_RUN=1 "$BOSUN" events "$@" 2>&1; }
 check "events are off by default" contains "$("$BOSUN" events 2>&1)" "events are off (BOSUN_EVENTS_ENABLED=0)"
 check "the earlier user-said events are pending" contains "$("$BOSUN" events --list)" "user-said exporter"
@@ -3612,6 +3612,23 @@ events_status=$("$BOSUN" events --status)
 deliveries_line="deliveries today: 1"
 [ "$(date +%F)" = "$delivery_day" ] || deliveries_line="deliveries today: " # the run crossed midnight
 check "status shows the dispatcher's last run" contains "$events_status" "$deliveries_line"
+# An approved step that needs the Mac unlocked: nothing while it is locked, one event at the unlock.
+cp "$ROOT/tests/sandbox/macos/ioreg" "$HOME/.local/bin/ioreg" # the stand-in: locked with BOSUN_TEST_LOCKED=Yes
+EV_LOCKED() { BOSUN_TEST_LOCKED="$1" EV --once; }
+unlock_task="$(L spawn --title 'Build 38' --ask 'upload it' --via 'user: try it' | head -1)"
+L transition "$unlock_task" accepted --note 'asked' --evidence 'user: try it' >/dev/null
+L propose "$unlock_task" 'upload build 38' --needs-unlocked-mac >/dev/null
+check "ledger list says that a proposal needs the Mac unlocked" contains "$(L list --proposals)" "PENDING: upload build 38 [needs the Mac unlocked]"
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import approvals, ledger; from pathlib import Path
+ledger.configure(Path(sys.argv[2]))
+with ledger.locked_ledger(write=True) as book: book["items"][sys.argv[3]]["proposal"]["approval"] = {"at": ledger.now(), "quote": "yes", "hash": approvals.text_hash("upload build 38")}' "$ROOT" "$BOSUN_STATE_DIR" "$unlock_task"
+EV_LOCKED Yes >/dev/null
+check "an approved step waits while the Mac is locked" bash -c '! grep -q mac-unlocked <<<"$1"' _ "$("$BOSUN" events --list)"
+check "... and context says since when" contains "$(BOSUN_TEST_LOCKED=Yes "$BOSUN" context 2>&1)" "- $unlock_task: approved, waits for the Mac to be unlocked since "
+check "the unlock goes to the orchestrator at once, past a spent hourly budget" contains "$(BOSUN_EVENTS_MAX_PER_HOUR=1 EV_LOCKED No)" "event(s) to orch (the Mac is unlocked)"
+check "... once per unlock" bash -c '! grep -q "delivered" <<<"$1"' _ "$(EV_LOCKED No)"
+L resolve "$unlock_task" 'done' --note 'uploaded' >/dev/null
+rm "$HOME/.local/bin/ioreg"
 
 section slack-watcher "slack watcher (fake claude with fixture JSON)" needs orchestrator-refresh covers 'libexec/bosun-checkin,libexec/bosun-events,libexec/bosun-slack-watch,libexec/bosun-watchdog'
 # The orchestrator is idle, as the section before leaves it (a dispatcher run delivers to an idle one).

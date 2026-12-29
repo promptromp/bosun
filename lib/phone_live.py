@@ -56,13 +56,16 @@ import phone_proposals
 import phone_report
 import phone_settled
 import phone_waiting
+import redact
 import run_locked
+import unlock_watch
 import update_check
 import update_lookup
 import versions
 from agent_files import Ask, AskReader, CallEnd, Decider, Decision
+from event_model import EventsError
 from phone_ids import ask_id, is_decision_id, is_proposal_id
-from phone_report import ExitFacts, PhoneFacts, WindowFacts
+from phone_report import ExitFacts, PhoneFacts, UnlockFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -333,6 +336,19 @@ def settled_facts(
     return phone_settled.settled(after, book, typed)
 
 
+def unlock_facts(state_dir: Path, items: Sequence[Mapping[str, Any]]) -> tuple[UnlockFacts, ...]:
+    """The approved steps that wait for the Mac to be unlocked, by `bosun events`' last reading (none with
+    events off, or while its state cannot be read)."""
+    try:
+        waits = unlock_watch.phone_waits(items, unlock_watch.saved_watch(state_dir))
+    except (EventsError, KeyError, TypeError, ValueError):
+        return ()
+    return tuple(
+        UnlockFacts(w.item, redact.redact(w.title), unlock_watch.since_text(w.approved), w.approved)
+        for w in waits
+    )
+
+
 def window_sending(
     entries: Sequence[Mapping[str, Any]], windows: Sequence[WindowFacts]
 ) -> tuple[tuple[str, phone_settled.Asked], ...]:
@@ -579,6 +595,7 @@ def facts(
         projects=projects(entries),
         settled=settled_facts(state_dir, items, sending, now),
         exits=exit_facts(entries),
+        unlocks=unlock_facts(state_dir, items),
     )
 
 
@@ -897,7 +914,8 @@ def main(argv: Sequence[str]) -> int:
         return answer_command(os.environ, args)
     state_dir = Path(os.environ["BOSUN_STATE_DIR"])
     if args.command == "waiting":
-        print("\n".join(phone_waiting.lines(ledger_items(state_dir))))
+        items = ledger_items(state_dir)
+        print("\n".join(phone_waiting.lines(items, unlock_facts(state_dir, items))))
     elif args.command == "due":
         update_due, wake_due = due(read_slow(state_dir), now, wake=wake_set(os.environ))
         print(" ".join(name for name, is_due in (("update", update_due), ("wake", wake_due)) if is_due))

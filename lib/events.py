@@ -32,7 +32,9 @@ batched summary to the orchestrator, through `bosun send --no-item` (the transpo
 With my word among the pending events (event_model.YOURS: a phone answer), only the turn gate applies: the
 orchestrator runs, its turn is over (idle or shell), it is on today's conversation, and nobody is typing in
 its own window (the facts' `blocked`: `bosun send`'s paste_blocker; the prompt typed there brings the events
-through the prompt hook); the delivery is marked `yours` and the budget does not count it.
+through the prompt hook); the delivery is marked `yours` and the budget does not count it. So it is with an
+event that is worth a turn at once (event_model.AT_ONCE: the Mac unlocked while an approved step waits for
+that, lib/unlock_watch.py), whose delivery is marked `at_once` instead: it is no word of mine.
 The summary (lib/event_summary.py) shows BOSUN_EVENTS_MAX_LINES events, each with up to
 BOSUN_EVENTS_INLINE_CHARS of what was recorded.
 A delivery marks its events delivered (at least once: a crash between the send and the mark sends
@@ -72,7 +74,7 @@ import event_lanes
 import event_summary
 import signals
 from event_lanes import Lanes, Timing
-from event_model import SUMMARY_LENGTH, YOURS, Event, EventsError, new_event, parse_kinds, short
+from event_model import AT_ONCE, SUMMARY_LENGTH, YOURS, Event, EventsError, new_event, parse_kinds, short
 from event_summary import Render
 
 
@@ -111,6 +113,10 @@ VIA_PROMPT = "prompt"  # attached to a prompt the orchestrator was about to take
 IN_FLIGHT_SECONDS = 900  # a send claimed longer ago crashed: its events are pending again for the prompt hook
 PROMPT_LOCK_SECONDS = 2.0  # the most the prompt hook waits for the lock; then it attaches nothing
 NOTHING_PENDING = "nothing pending"
+# The deliveries outside the hourly budget, by their mark, with what the log says of one: my word (YOURS), and
+# what is worth a turn at once (AT_ONCE).
+FREE_YOURS, FREE_AT_ONCE = "yours", "at_once"
+FREE = {FREE_YOURS: "your answer on the phone", FREE_AT_ONCE: "the Mac is unlocked"}
 # The orchestrator's turn is over: idle, or shell (only a background command still runs). It takes a
 # prompt in both, and the command's completion notice queues behind it. In both, statusUpdatedAt is
 # when the turn ended, so the idle time counts from there (agent_turn_over in lib/common.sh).
@@ -195,6 +201,7 @@ class State:
     deliveries: list[dict[str, Any]] = field(default_factory=list)  # when, via, events (recent)
     waiting_seen: list[str] = field(default_factory=list)  # prompts already turned into events
     failed_turns: dict[str, str] = field(default_factory=dict)  # window -> its last failed turn with an event
+    mac_lock: dict[str, Any] = field(default_factory=dict)  # lib/unlock_watch.py's Watch, while a step waits
     last_tick: str | None = None
     last_error: dict[str, str] | None = None  # when, what: the last failed delivery
     last_reason: str = ""  # why the last run delivered nothing (logged only when it changes)
@@ -224,25 +231,25 @@ class State:
             return set()
         return {str(i) for i in self.in_flight.get("events") or []}
 
-    def deliveries_on(self, day: date, via: str = VIA_SEND, yours: bool = False) -> int:
-        """The deliveries of <day> by <via>: by default those the hourly budget counts, or with <yours> those
-        that carried my word (a phone answer), which it never counts."""
+    def deliveries_on(self, day: date, via: str = VIA_SEND, free: str = "") -> int:
+        """The deliveries of <day> by <via>: by default those the hourly budget counts, or with <free> (one of
+        FREE) those marked so, which it never counts."""
         return sum(
             1
             for d in self.deliveries
             if d["via"] == via
-            and bool(d.get("yours")) == yours
+            and free_mark(d) == free
             and datetime.fromisoformat(d["at"]).astimezone().date() == day
         )
 
     def counted_since(self, now: datetime) -> list[datetime]:
-        """When each delivery the budget counts (a send, without my word) went out in the hour up to <now>,
+        """When each delivery the budget counts (a send, not one of FREE) went out in the hour up to <now>,
         oldest first."""
         start = now - timedelta(seconds=SECONDS_PER_HOUR)
         times = (
             datetime.fromisoformat(d["at"])
             for d in self.deliveries
-            if d["via"] == VIA_SEND and not d.get("yours")
+            if d["via"] == VIA_SEND and not free_mark(d)
         )
         return sorted(t for t in times if start < t <= now)
 
@@ -250,6 +257,11 @@ class State:
         """Drop the marks of pruned events, and deliveries older than <cutoff>."""
         self.delivered = {k: v for k, v in self.delivered.items() if k not in old}
         self.deliveries = [d for d in self.deliveries if not before(d["at"], cutoff)]
+
+
+def free_mark(delivery: Mapping[str, Any]) -> str:
+    """Which of FREE <delivery> is marked with, or "" for one the hourly budget counts."""
+    return next((mark for mark in FREE if delivery.get(mark)), "")
 
 
 def pending(directory: Path, state: State) -> list[Event]:
@@ -610,7 +622,7 @@ class Tick:
 
     deliver: list[Event] = field(default_factory=list)
     reason: str = ""
-    yours: bool = False  # it carries my word (YOURS): outside the hourly budget
+    free: str = ""  # one of FREE: outside the hourly budget, and why
 
 
 def budget_gate(config: Config, state: State, now: datetime) -> str:
@@ -628,18 +640,27 @@ def budget_gate(config: Config, state: State, now: datetime) -> str:
     )
 
 
+def free_of(events: list[Event]) -> str:
+    """Which of FREE a delivery of <events> is, or ""."""
+    kinds = {e.type for e in events}
+    if kinds & YOURS:
+        return FREE_YOURS
+    return FREE_AT_ONCE if kinds & AT_ONCE else ""
+
+
 def decide(
     config: Config, facts: Facts, state: State, events: list[Event], now: datetime, record: Record
 ) -> Tick:
     """Whether the pending <events> (the orchestrator's own already removed) go out now. With my word among
     them (YOURS: a phone answer) they go as soon as the orchestrator's turn is over, as a prompt I typed
     would: no budget, lane or idle time holds them, only someone typing in its own window (typing_gate), whose
-    prompt takes them through the prompt hook."""
+    prompt takes them through the prompt hook. So do they with one that is worth a turn at once (AT_ONCE)."""
     if not events:
         return Tick(reason=NOTHING_PENDING)
-    if any(e.type in YOURS for e in events):
+    free = free_of(events)
+    if free:
         reason = turn_gate(facts, now, record) or typing_gate(facts)
-        return Tick(reason=reason) if reason else Tick(deliver=events, yours=True)
+        return Tick(reason=reason) if reason else Tick(deliver=events, free=free)
     spent = budget_gate(config, state, now)
     if spent:
         return Tick(reason=spent)
@@ -745,11 +766,11 @@ def record_delivery(config: Config, state: State, tick: Tick, now: datetime, err
         "via": VIA_SEND,
         "events": [e.id for e in events],
     }
-    if tick.yours:
-        delivery["yours"] = True
+    if tick.free:
+        delivery[tick.free] = True
     state.deliveries.append(delivery)
     state.last_error = None
-    why = " (your answer on the phone)" if tick.yours else ""
+    why = f" ({FREE[tick.free]})" if tick.free else ""
     return f"delivered {len(events)} event(s) to {config.orchestrator}{why}"
 
 
@@ -780,7 +801,7 @@ def render_status(state_dir: Path, now: datetime) -> str:
     error = f"{state.last_error['at']}: {state.last_error['error']}" if state.last_error else "none"
     today = now.astimezone().date()
     with_prompts = state.deliveries_on(today, VIA_PROMPT)
-    yours = state.deliveries_on(today, yours=True)
+    yours, at_once = (state.deliveries_on(today, free=mark) for mark in (FREE_YOURS, FREE_AT_ONCE))
     return "\n".join(
         [
             f"pending: {len(waiting)}" + (f" (oldest {waiting[0].at})" if waiting else ""),
@@ -788,7 +809,7 @@ def render_status(state_dir: Path, now: datetime) -> str:
             f"deliveries in the last hour: {len(state.counted_since(now))}",
             (
                 f"deliveries today: {state.deliveries_on(today)} (and {with_prompts} with a prompt,"
-                f" {yours} with a phone answer)"
+                f" {yours} with a phone answer, {at_once} for the Mac's unlock)"
             ),
             f"last delivery error: {error}",
         ]

@@ -7,7 +7,10 @@
 # prompt for BOSUN_EVENTS_WAITING_SECONDS is one too, and one that holds open work with no agent 10
 # minutes after its last one exited (queued by the watchdog), and one that stopped with work unfinished:
 # its last turn ended on an API error and it has been idle for 2 minutes, once per failed turn (the line
-# has the error and the command for the window's next step; nothing is sent to it by itself). The
+# has the error and the command for the window's next step; nothing is sent to it by itself). While an
+# approved step needs the Mac unlocked (`bosun ledger propose --needs-unlocked-mac`), each run also reads
+# whether the Mac is locked, and an unlock is one event per step, which goes out at once: no lane, idle time
+# or hourly limit holds it, only a turn still going or someone typing in the orchestrator's window. The
 # check-in loop runs this every
 # BOSUN_EVENTS_INTERVAL_SECONDS; it delivers the pending events as one summary (`bosun send
 # --no-item`) once a lane is due: the fast lane (BOSUN_EVENTS_FAST_KINDS) after
@@ -20,7 +23,7 @@
 # hour: the rest go when the oldest is an hour old, or with the next prompt). Each line
 # carries up to BOSUN_EVENTS_INLINE_CHARS of what was recorded. Events the orchestrator caused
 # itself are never sent back to it.
-#   --once     note waiting and stopped windows and deliver if the gates allow (the default)
+#   --once     note waiting and stopped windows and the Mac's unlock, and deliver if the gates allow (the default)
 #   --dry-run  print what a run would deliver; sends nothing and changes no state
 #   --status   pending events, the last run, deliveries in the last hour and today, the last
 #              delivery error
@@ -90,6 +93,12 @@ note_failed_turns() { # <facts>
   said="$(env "${settings[@]}" python3 "$BOSUN_ROOT/lib/failed_turns.py" 2>&1 <<<"$1")" || log "ERROR: $said"
 }
 
+# Reads whether the Mac is locked while an approved step waits for it to be unlocked, and queues the unlock.
+note_unlock() {
+  local said
+  said="$(env "${settings[@]}" python3 "$BOSUN_ROOT/lib/unlock_watch.py" tick 2>&1)" || log "ERROR: $said"
+}
+
 # The prompt hook: the summary on stdout, which Claude Code adds to the prompt; what events.py says on
 # stderr goes to the log, never to the prompt.
 attach_to_prompt() {
@@ -120,7 +129,10 @@ case "$mode" in
     dispatch_args=(dispatch)
     [ "$mode" = "--dry-run" ] && dispatch_args+=(--dry-run)
     facts="$(collect_facts)"
-    if [ "$mode" = "--once" ]; then note_failed_turns "$facts"; fi
+    if [ "$mode" = "--once" ]; then
+      note_failed_turns "$facts"
+      note_unlock
+    fi
     outcome="$(events_py "${dispatch_args[@]}" <<<"$facts")" || exit $?
     [ -n "$outcome" ] && log "$outcome"
     ;;

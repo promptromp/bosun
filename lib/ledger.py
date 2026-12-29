@@ -139,9 +139,10 @@ Ledger = dict[str, Any]
 
 # The version of what ledger.json holds on disk, written to it as "version": bumped, with a
 # migration, when format_digest changes (tests/unit/test_store_formats.py; CLAUDE.md, "A data format change").
-# 2: a decision's recommended option (fields.recommended) and a proposal's recap (proposal.recap). A comment
-# never goes on the line itself: another version reads it as text (update_facts.formats_in).
-LEDGER_FORMAT = 2
+# 2: a decision's recommended option (fields.recommended) and a proposal's recap (proposal.recap). 3: a
+# proposal's mark that its step needs the Mac unlocked (proposal.needs_unlocked_mac). A comment never goes on
+# the line itself: another version reads it as text (update_facts.formats_in).
+LEDGER_FORMAT = 3
 # The journal every write goes through (lib/journal.py, docs/design/sync.md): the ledger's stream;
 # the version of the rules its changes are checked against when rebuilt (RULES: KINDS' transitions
 # and lineage's link rules), bumped by hand when a change to them would rebuild old changes
@@ -2251,6 +2252,7 @@ def corrected_propose(pr_id: str, args: argparse.Namespace) -> str:
     words = ["bosun ledger propose", f"'{pr_id}'", shlex.quote(args.action) if args.action else ""]
     words += ["--run", shlex.quote(args.run)]
     words += ["--recap", shlex.quote(args.recap)] if args.recap else []
+    words += ["--needs-unlocked-mac"] if args.needs_unlocked_mac else []
     return " ".join(filter(None, words))
 
 
@@ -2324,7 +2326,10 @@ def same_pending(existing: dict[str, Any] | None, action: str, spec: dict[str, A
     return not ((existing.get("approval") or {}).get("used_at") or existing.get("auto_approved"))
 
 
-def set_proposal(item: Item, action: str, spec: dict[str, Any] | None, recap: str = "") -> str:
+def set_proposal(
+    item: Item, action: str, spec: dict[str, Any] | None, recap: str = "", *, unlocked_mac: bool = False
+) -> str:
+    """Put the proposal on <item>; <unlocked_mac>: its step needs the Mac unlocked (lib/unlock_watch.py)."""
     existing = item.get("proposal")
     if existing:
         record(item, "proposal-replaced", existing["action"])
@@ -2333,6 +2338,7 @@ def set_proposal(item: Item, action: str, spec: dict[str, Any] | None, recap: st
         "proposed_at": now(),
         **({"spec": spec} if spec else {}),
         **({"recap": recap} if recap else {}),
+        **({approvals.NEEDS_UNLOCKED_MAC: True} if unlocked_mac else {}),
     }
     record(item, "proposed", action)
     if is_outreach(item) and item["state"] == "draft":
@@ -2340,13 +2346,21 @@ def set_proposal(item: Item, action: str, spec: dict[str, Any] | None, recap: st
     return ""
 
 
-def same_proposal_again(item: Item, existing: dict[str, Any], recap: str) -> str:
-    """The same proposal again: unchanged, but for a new recap, which takes the old one's place (the action my
-    approval is for stays as it was, so it needs no new yes)."""
+def same_proposal_again(item: Item, existing: dict[str, Any], recap: str, *, unlocked_mac: bool) -> str:
+    """The same proposal again: unchanged, but for a new recap, which takes the old one's place, and for
+    --needs-unlocked-mac, which it then carries (the action my approval is for stays as it was, so neither
+    needs a new yes)."""
+    changed = []
     if recap and recap != existing.get("recap"):
         existing["recap"] = recap
         record(item, "recap-updated", recap)
-        return f"ok: recap of the proposal pending on {item['id']} updated"
+        changed.append("recap of the proposal pending on {id} updated")
+    if unlocked_mac and not existing.get(approvals.NEEDS_UNLOCKED_MAC):
+        existing[approvals.NEEDS_UNLOCKED_MAC] = True
+        record(item, "needs-unlocked-mac", "the approved step needs the Mac unlocked")
+        changed.append("the proposal pending on {id} is marked as needing the Mac unlocked")
+    if changed:
+        return "ok: " + "; ".join(changed).format(id=item["id"])
     return f"unchanged: {item['id']} already has this proposal pending since {existing['proposed_at']}"
 
 
@@ -2364,8 +2378,8 @@ def cmd_propose(args: argparse.Namespace) -> str:
         check_on_own_pr(ledger, item, args)
         existing = item.get("proposal")
         if existing and same_pending(existing, action, spec):
-            return same_proposal_again(item, existing, recap)
-        moved = set_proposal(item, action, spec, recap)
+            return same_proposal_again(item, existing, recap, unlocked_mac=args.needs_unlocked_mac)
+        moved = set_proposal(item, action, spec, recap, unlocked_mac=args.needs_unlocked_mac)
     then = f". Once I approve it: bosun ledger approve '{args.id}' --quote '<my exact words>'"
     if (
         not spec
@@ -4123,7 +4137,8 @@ def pending_marker(item: Item, items: dict[str, Item]) -> str:
         return f" | {making}: {proposal['action'].splitlines()[0]}"
     plain = approvals.needs_you_now(item) and not (approvals.used_grant(proposal) or {}).get("failed")
     label = "" if plain else f" ({approvals.label_now(item)})"
-    return f" | PENDING{label}: {proposal['action']}{recap_marker(proposal)}"
+    needs = f" [{approvals.NEEDS_UNLOCKED_TEXT}]" if proposal.get(approvals.NEEDS_UNLOCKED_MAC) else ""
+    return f" | PENDING{label}: {proposal['action']}{needs}{recap_marker(proposal)}"
 
 
 def recap_marker(proposal: Item) -> str:
@@ -5895,6 +5910,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
             (("--tool",), {}),
             (("--args-json",), {}),
             (("--recap",), {}),
+            (("--needs-unlocked-mac",), {"action": "store_true"}),
         ],
     ),
     "approve": (cmd_approve, [(("id",), {}), (("--quote",), {}), (("--once",), {}), (("--met",), {})]),

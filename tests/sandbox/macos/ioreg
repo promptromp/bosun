@@ -1,6 +1,8 @@
 #!/bin/bash
-# A desk with no lid to close, and a person at it for BOSUN_TEST_IDLE_NS nanoseconds (0: just now).
+# A desk with no lid to close, and a person at it for BOSUN_TEST_IDLE_NS nanoseconds (0: just now),
+# its screen locked with BOSUN_TEST_LOCKED=Yes (No without it; unreadable: any other word).
 case " $* " in
 *" IOHIDSystem "*) printf '    | {\n    |   "HIDIdleTime" = %s\n    | }\n' "${BOSUN_TEST_IDLE_NS:-0}" ;;
+*" Root "*) printf '    "IOConsoleLocked" = %s\n' "${BOSUN_TEST_LOCKED:-No}" ;;
 *) echo '"AppleClamshellState" = No' ;;
 esac

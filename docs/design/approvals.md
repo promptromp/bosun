@@ -124,6 +124,10 @@ phone, though the policy says where it goes). On any other item it is refused wi
 that item still has a `gh pr ready` to be made, with the word that the merge is proposed there after it. A PR given
 by its number alone names no repository, so it is not checked.
 
+`--needs-unlocked-mac` marks a proposal whose step needs the Mac unlocked. It is kept beside the action and the spec,
+outside what the approval is tied to, so it never needs a new yes; what it does is in
+[events.md](events.md#the-mac-is-unlocked).
+
 The action line (shown in listings) defaults to a description of the spec. Free-text proposals
 still work; they just never let a call through. Such a proposal is a plan: my yes to it in chat is recorded
 with the same `ledger approve`, its quote checked the same way, and stored with a hash of the plan's text (as

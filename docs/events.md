@@ -37,6 +37,12 @@ With `BOSUN_EVENTS_ENABLED=1`:
   because no runner picked up a job needs no fix, and when the pull request's head is still the commit its window
   reported CI green on, the line says to send the window nothing: its report stands. GitHub says nothing when a
   merge ahead makes a queued pull request conflict, so without it such a pull request just stays open.
+- **An approved step that needs the Mac unlocked goes at the unlock.** A TestFlight upload, or any signing with the
+  login keychain, fails while the Mac is locked. The orchestrator marks such a proposal (`--needs-unlocked-mac`). Once
+  you approved it, bosun reads every 30 seconds whether the Mac is locked (`ioreg`, read-only), only while one waits.
+  At the unlock the orchestrator hears of it at once, once per unlock, checks the lock again and hands the step over.
+  Until then `bosun context` says since when it waits, and your [phone](phone-app.md#setting-up-the-mac) tells you once to unlock
+  the Mac. A lock state that cannot be read counts as locked.
 
 ### Turning them on
 
@@ -67,6 +73,8 @@ What you answer or send on the phone is your word, as if you typed it: it goes a
 once the orchestrator's turn is over, with whatever else is pending, past every lane, the idle wait and the hourly
 limit, which it does not count against. Only typing in the orchestrator's own window holds it: the prompt you are
 typing there takes it along.
+
+So does the Mac's unlock while an approved step waits for it (below), though it is not your word.
 
 The phone's Send diagnostics (on its Status page) is not your word: its `phone-diagnostics` event takes the routine
 lane, and the orchestrator reads the file it names and tells you what it shows.

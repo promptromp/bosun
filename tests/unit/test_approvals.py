@@ -471,6 +471,25 @@ class ProposeTest(ApprovalsTestCase):
         self.assertEqual(self.item(PR)["history"][-1]["event"], "recap-updated")
         self.assertIn("unchanged", run("propose", PR, "--run", TOUCH, "--recap", "What: touch the file."))
 
+    def test_a_step_that_needs_the_mac_unlocked_is_marked_and_listed(self) -> None:
+        run("propose", PR, "upload build 38", "--needs-unlocked-mac")
+        self.assertIs(self.item(PR)["proposal"]["needs_unlocked_mac"], True)
+        self.assertIn("PENDING: upload build 38 [needs the Mac unlocked]", run("list", "--proposals"))
+        run("propose", PR, "upload build 39")
+        self.assertNotIn("needs_unlocked_mac", self.item(PR)["proposal"])
+        self.assertEqual(run("validate", "--journal"), ("ledger is valid", 0))
+
+    def test_the_mark_added_to_the_same_proposal_keeps_its_approval(self) -> None:
+        self.propose_touch()
+        run("approve", PR, "--quote", QUOTE)
+        approval = self.item(PR)["proposal"]["approval"]
+        out = run("propose", PR, "--run", TOUCH, "--needs-unlocked-mac")
+        self.assertIn(f"the proposal pending on {PR} is marked as needing the Mac unlocked", out)
+        self.assertEqual(self.item(PR)["proposal"]["approval"], approval)
+        self.assertEqual(self.item(PR)["history"][-1]["event"], "needs-unlocked-mac")
+        self.assertIn("unchanged", run("propose", PR, "--run", TOUCH))
+        self.assertIs(self.item(PR)["proposal"]["needs_unlocked_mac"], True)
+
     def test_a_recap_over_the_limits_is_refused(self) -> None:
         for recap, why in [
             ("x" * (ledger.RECAP_MAX + 1), f"{ledger.RECAP_MAX + 1} characters; at most {ledger.RECAP_MAX}"),

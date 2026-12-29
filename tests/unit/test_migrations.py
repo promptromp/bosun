@@ -14,6 +14,7 @@ import unittest
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 
@@ -314,27 +315,33 @@ class TestRun(MigrationTest):
         self.assertEqual([f["kind"] for f in ledger.validate_unlocked(self.ctx.state_dir)], ["edited"])
 
 
-class TestLedger2(MigrationTest):
-    """The real step of the ledger from format 1 to 2 (a decision's recommended option, a proposal's recap),
-    on what an older bosun left: a ledger from before journals, and one with a journal."""
+class TestLedger(MigrationTest):
+    """The real steps of the ledger, from format 1 to 2 (a decision's recommended option, a proposal's recap)
+    and to 3 (a proposal's step that needs the Mac unlocked), on what an older bosun left: a ledger from
+    before journals, and one with a journal."""
 
-    CHANGED = "0 items changed (a decision can now carry a recommended option, a proposal a recap)"
+    TO_2 = "0 items changed (a decision can now carry a recommended option, a proposal a recap)"
+    TO_3 = "0 items changed (a proposal can now say that its step needs the Mac unlocked)"
+    CHANGED: ClassVar[list[migrations.Applied]] = [
+        migrations.Applied("ledger", 1, 2, TO_2),
+        migrations.Applied("ledger", 2, 3, TO_3),
+    ]
 
-    def test_a_ledger_from_before_journals_goes_to_format_2_once_and_stays_valid(self) -> None:
+    def test_a_ledger_from_before_journals_goes_to_format_3_once_and_stays_valid(self) -> None:
         self.from_fixture()
         items = json.loads(self.ledger_file().read_text())["items"]
         first, second = migrations.run(self.ctx), migrations.run(self.ctx)
-        self.assertEqual((first, second), ([migrations.Applied("ledger", 1, 2, self.CHANGED)], []))
-        self.assertEqual(ledger.store_format(self.ctx.state_dir), 2)
+        self.assertEqual((first, second), (self.CHANGED, []))
+        self.assertEqual(ledger.store_format(self.ctx.state_dir), 3)
         self.assertEqual(json.loads(self.ledger_file().read_text())["items"], items)
         found = ledger.validate_unlocked(self.ctx.state_dir)
         self.assertEqual([f["detail"] for f in found], [validation.NO_JOURNAL_YET])
 
-    def test_a_journaled_ledger_goes_to_format_2_and_takes_the_new_fields(self) -> None:
+    def test_a_journaled_ledger_goes_to_format_3_and_takes_the_new_fields(self) -> None:
         self.make_journaled_ledger()
         with self.assertRaisesRegex(update_gate.StoreOlder, "format 1"):  # refused until it is migrated
             self.ledger_write("upsert", "task:2026-12-06/aaaaaa", "--kind", "task")
-        self.assertEqual(migrations.run(self.ctx), [migrations.Applied("ledger", 1, 2, self.CHANGED)])
+        self.assertEqual(migrations.run(self.ctx), self.CHANGED)
         self.assertEqual(ledger.validate_unlocked(self.ctx.state_dir), [])
         self.ledger_write("upsert", "task:2026-12-06/aaaaaa", "--kind", "task")
         self.ledger_write(
@@ -353,13 +360,19 @@ class TestLedger2(MigrationTest):
             "B",
         )
         self.ledger_write(
-            "propose", "review:acme/exporter#12", "review it", "--recap", "What: a review.\nYes: done."
+            "propose",
+            "review:acme/exporter#12",
+            "review it",
+            "--recap",
+            "What: a review.\nYes: done.",
+            "--needs-unlocked-mac",
         )
         self.assertEqual(ledger.validate_unlocked(self.ctx.state_dir), [])
         items = ledger.load_at(self.ctx.state_dir)["items"]
         [decision] = [item for item in items.values() if item["kind"] == "decision"]
         self.assertEqual(decision["fields"]["recommended"], "B")
         self.assertEqual(items["review:acme/exporter#12"]["proposal"]["recap"], "What: a review.\nYes: done.")
+        self.assertIs(items["review:acme/exporter#12"]["proposal"]["needs_unlocked_mac"], True)
 
 
 class TestConfig(MigrationTest):

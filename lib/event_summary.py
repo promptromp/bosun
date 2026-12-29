@@ -13,7 +13,16 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import decisions
-from event_model import CUT, MERGE_QUEUE, PHONE_ANSWER, PHONE_DIAGNOSTICS, REVIEW, SLACK, Event
+from event_model import (
+    CUT,
+    MAC_UNLOCKED,
+    MERGE_QUEUE,
+    PHONE_ANSWER,
+    PHONE_DIAGNOSTICS,
+    REVIEW,
+    SLACK,
+    Event,
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +76,7 @@ EVENT_LINES: dict[str, Callable[[Event, str], str]] = {
     ),
     PHONE_ANSWER: lambda e, t: f"you {t}{phone_item(e)}",
     PHONE_DIAGNOSTICS: lambda _, t: f"the phone sent its diagnostics: {t}",
+    MAC_UNLOCKED: lambda e, t: f"{e.item}: {t}",
 }
 # What the orchestrator does with Slack events (policy: events from Slack).
 SLACK_TAIL = (
@@ -115,6 +125,16 @@ DIAGNOSTICS_TAIL = (
     "its CloudKit code, the log); where it points at a fault in the phone app or the relay, propose a task "
     "for it."
 )
+# What it does once the Mac is unlocked and an approved step waits for that (policy: a step that needs the Mac
+# unlocked). The approval is the ledger's: this line is none.
+UNLOCKED_TAIL = (
+    "The Mac-unlocked lines are steps I approved earlier that need the Mac unlocked: the approval is the one "
+    "in the ledger, this line is no new one. Do these first, since the Mac may lock again: read the lock "
+    'once more (ioreg -n Root -d1: only `"IOConsoleLocked" = No` is unlocked), then hand the step to its '
+    "window, or make the approved call; if it is locked again, leave it, as the next unlock is reported "
+    "too. If the step was already handed over or made, do not do it again. Once it is carried out: bosun "
+    "ledger resolve <id> done."
+)
 # Where each kind of event comes from, for the summary's first line, in the order named there.
 REPO_SESSIONS = "the repo sessions"
 SOURCES = {
@@ -123,6 +143,7 @@ SOURCES = {
     SLACK: "Slack",
     PHONE_ANSWER: "the phone",
     PHONE_DIAGNOSTICS: "the phone",
+    MAC_UNLOCKED: "the Mac",
 }
 SOURCE_ORDER = (REPO_SESSIONS, *dict.fromkeys(SOURCES.values()))
 
@@ -167,6 +188,7 @@ TAILS = (
     (MERGE_QUEUE, QUEUE_TAIL),
     (PHONE_ANSWER, PHONE_TAIL),
     (PHONE_DIAGNOSTICS, DIAGNOSTICS_TAIL),
+    (MAC_UNLOCKED, UNLOCKED_TAIL),
 )
 
 
