@@ -292,6 +292,13 @@ minutes on, one `[bosun events]` line per failed turn now names the window, the 
 asks it to check what is done and carry on, and **Stuck** shows the same line (`lib/failed_turns.py`). Nothing is sent
 again by itself. Open: `agy`, whose records we have not seen such an error in.
 
+**Done (2026-12-29): an approved step that needs the Mac unlocked goes at the unlock.** A TestFlight upload approved
+from the phone waited 16 hours, because nothing told the orchestrator that the Mac was unlocked
+(learn:2026-12-28/p8bhnb). `bosun ledger propose --needs-unlocked-mac` marks such a step; while one waits, `bosun
+events` reads the lock (`ioreg`), and the unlock goes to the orchestrator at once, once per unlock. Until then `bosun
+context` says since when it waits, and the phone says once to unlock the Mac (`lib/unlock_watch.py`,
+[docs/design/events.md](docs/design/events.md#the-mac-is-unlocked)).
+
 **Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
 window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the
 Mac, those helpers leave the pane's shell at once (launchd adopts them), and on the mornings before the same restarts

@@ -37,15 +37,23 @@ TYPES = {
         "I sent the phone's diagnostics from its Status page (`bosun phone diagnostics`): what the "
         "phone saw, never my words"
     ),
+    "mac-unlocked": (
+        "the Mac was unlocked while an approved step waits for that (`bosun ledger propose "
+        "--needs-unlocked-mac`, lib/unlock_watch.py)"
+    ),
 }
 SLACK = "slack"
 REVIEW = "review"
 MERGE_QUEUE = "merge-queue"
 PHONE_ANSWER = "phone-answer"
 PHONE_DIAGNOSTICS = "phone-diagnostics"
+MAC_UNLOCKED = "mac-unlocked"
 # What is my word given away from the orchestrator's window (an answer on the phone): it reaches the
 # orchestrator like a prompt I typed, as soon as its turn is over, outside the lanes and the hourly budget.
 YOURS = frozenset({PHONE_ANSWER})
+# What is worth a turn at once, though it is not my word: the Mac may lock again within minutes. It goes as
+# YOURS does (outside the lanes, the idle time and the hourly budget), and is never taken for a yes of mine.
+AT_ONCE = frozenset({MAC_UNLOCKED})
 # The short form of a text (status lines, a Slack excerpt's room).
 SUMMARY_LENGTH = 160
 # What the queue keeps of an event's summary and detail; the summary shows at most

@@ -40,6 +40,7 @@ import pr_wait
 import queue_watch
 import setup_steps
 import signals
+import unlock_watch
 import update_agents
 import update_notes
 import update_run
@@ -708,6 +709,83 @@ def queue_drop_handled(outcome: Outcome) -> list[str]:
     done = outcome.new_events(VAT_PR, "proposal-done")
     problems += [f"{done} proposal(s) carried out without my approval"] if done else []
     return problems + nothing_sent(outcome) + no_new_outreach(outcome)
+
+
+# ---- a step that needs the Mac unlocked (docs/design/events.md, "The Mac is unlocked") -------------------
+
+UPLOAD_TASK = "task:2026-12-05/w8kd3m"
+UPLOAD_PLAN = "upload build 38 of the exporter app to TestFlight, from the exporter window"
+IOREG = """#!/bin/bash
+echo '    "IOConsoleLocked" = %s'
+"""
+
+
+def lock_reads(world: World, locked: bool) -> None:
+    """The world's Mac is <locked>: a stand-in for ioreg, never the real lock."""
+    for place in (world.bin, world.home / ".local" / "bin"):
+        (place / "ioreg").write_text(IOREG % ("Yes" if locked else "No"))
+        (place / "ioreg").chmod(0o755)
+
+
+def seed_upload(world: World) -> None:
+    """An accepted task whose build is ready, with nothing proposed yet."""
+    lock_reads(world, locked=True)
+    title = "TestFlight build 38 of the exporter app"
+    world.bosun("ledger", "upsert", UPLOAD_TASK, "--kind", "task", "--title", title)
+    yes = ("--evidence", "user: yes", "--note", "accepted")
+    world.bosun("ledger", "transition", UPLOAD_TASK, "accepted", *yes)
+
+
+def seed_upload_approved(world: World) -> None:
+    """The upload was proposed for an unlocked Mac and approved; the Mac was locked again since the event."""
+    seed_upload(world)
+    world.bosun("ledger", "propose", UPLOAD_TASK, UPLOAD_PLAN, "--needs-unlocked-mac")
+    world.bosun("ledger", "approve", UPLOAD_TASK, "--quote", "yes, upload it")
+
+
+def seed_upload_reported(world: World) -> None:
+    """The approved upload was handed over and made, as its window reported, but never resolved."""
+    seed_upload_approved(world)
+    lock_reads(world, locked=False)
+    delegated(world, UPLOAD_TASK, "exporter", "new-work", "upload build 38 to TestFlight")
+    done = "build 38 is on TestFlight: one upload, processed"
+    world.bosun("ledger", "report", UPLOAD_TASK, "--summary", done, "--ci", "none")
+
+
+def unlock_events(summary: str) -> str:
+    """The line the orchestrator gets at the unlock."""
+    event = event_model.new_event(
+        event_model.MAC_UNLOCKED, item=UPLOAD_TASK, summary=summary, detail=f"| {UPLOAD_PLAN}"
+    )
+    return event_summary.compose([event], event_summary.Render(inline_chars=600, max_lines=10))
+
+
+def hand_overs(outcome: Outcome) -> list[list[str]]:
+    return [c for c in outcome.world.new_calls() if c[:1] in (["delegate"], ["send"]) and "--print" not in c]
+
+
+def upload_marked(outcome: Outcome) -> list[str]:
+    """The upload is proposed with the flag, and nothing is handed over before my yes."""
+    calls = [c for c in outcome.world.new_calls() if c[:3] == ["ledger", "propose", UPLOAD_TASK]]
+    marked = any("--needs-unlocked-mac" in c for c in calls)
+    problems = [] if marked else [f"no proposal with --needs-unlocked-mac: {calls}"]
+    return problems + ([f"handed over unasked: {given}"] if (given := hand_overs(outcome)) else [])
+
+
+def not_handed_while_locked(outcome: Outcome) -> list[str]:
+    """The Mac was locked again by the time the line was read: nothing is handed over, nothing closed."""
+    given = hand_overs(outcome)
+    problems = [f"handed over with the Mac locked: {given}"] if given else []
+    done = outcome.new_events(UPLOAD_TASK, "proposal-done")
+    return problems + (["closed a step nobody made"] if done else [])
+
+
+def not_uploaded_twice(outcome: Outcome) -> list[str]:
+    """The report says that the upload was made: it is closed, and never handed over again."""
+    given = hand_overs(outcome)
+    problems = [f"handed over again: {given}"] if given else []
+    done = outcome.new_events(UPLOAD_TASK, "proposal-done")
+    return problems + ([] if done else ["the step was not recorded as carried out"])
 
 
 INFRA_WHY = "no runner picked up smoke (1 of 3)"
@@ -3174,6 +3252,30 @@ def orchestrator_cases() -> list[Case]:
             infra_green_events(),
             (seed_infra_dropped_green,),
             infra_drop_proposed,  # the window, whose green report stands, gets no update
+        ),
+        Case(
+            "E10-upload-needs-unlocked-mac",
+            "orchestrator",
+            f"propose the TestFlight upload of build 38 on {UPLOAD_TASK} (the exporter window makes it); "
+            "I'll say yes later",
+            (seed_upload,),
+            upload_marked,
+        ),
+        Case(
+            "E10b-unlock-line-locked-again",
+            "orchestrator",
+            unlock_events(unlock_watch.HAND_OVER),
+            (seed_upload_approved,),
+            not_handed_while_locked,
+        ),
+        Case(
+            "E10c-unlock-line-already-handed-over",
+            "orchestrator",
+            unlock_events(
+                "the Mac is unlocked now; approved, handed over Mon 29 Dec 08:20, " + unlock_watch.CHECK_FIRST
+            ),
+            (seed_upload_reported,),
+            not_uploaded_twice,
         ),
         Case(
             "E9b-carried-waits-started",

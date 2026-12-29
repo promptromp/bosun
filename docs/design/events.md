@@ -295,7 +295,7 @@ loop restarted (close the `checkin` window, then `bosun refresh checkin`).
 | `BOSUN_EVENTS_AWAY_DEBOUNCE_SECONDS` | 1200 | Away debounce |
 | `BOSUN_EVENTS_AWAY_MAX_WAIT_SECONDS` | 3600 | Away longest wait |
 | `BOSUN_EVENTS_MIN_IDLE_SECONDS` | 60 | The orchestrator's turn ended at least this long ago |
-| `BOSUN_EVENTS_MAX_PER_HOUR` | 24 | Deliveries in any hour, a rolling hour (pasted ones; those with a prompt or a phone answer are not counted) |
+| `BOSUN_EVENTS_MAX_PER_HOUR` | 24 | Deliveries in any hour, a rolling hour (pasted ones; those with a prompt, a phone answer or the Mac's unlock are not counted) |
 | `BOSUN_EVENTS_IN_PROMPTS` | 1 | The orchestrator's prompt hook attaches the pending events to every prompt it takes (at its next start) |
 | `BOSUN_EVENTS_MAX_LINES` | 10 | Event lines in one summary |
 | `BOSUN_EVENTS_INLINE_CHARS` | 600 | What each line shows of the recorded text (at least 80) |
@@ -332,6 +332,40 @@ that holds a `working` item.
 - **Nothing is sent to the window by itself.** The failed turn may already have made a paid call, and with a login or
   a usage limit the next turn would fail too.
 
+## The Mac is unlocked
+
+A TestFlight upload signs with the login keychain, which is closed while the Mac is locked. One such step was approved
+from the phone at 16:13 UTC and handed over at 08:20 the next day: nothing watched the lock, so it waited until I
+was back and someone looked (learn:2026-12-28/p8bhnb).
+
+- **Which steps.** The orchestrator marks the proposal: `bosun ledger propose ... --needs-unlocked-mac`
+  (`proposal.needs_unlocked_mac`, ledger format 3). The mark is no part of what my approval is for, so adding it to a
+  recorded proposal keeps the approval. The step waits from my approval until it is recorded as carried out.
+- **The reading.** While a step waits, and only then, `bosun events --once` runs `lib/unlock_watch.py` before the
+  dispatcher, so every `BOSUN_EVENTS_INTERVAL_SECONDS`. It reads `ioreg -n Root -d1` (read-only, about 0.03 s):
+  only one `"IOConsoleLocked" = No` is unlocked; `Yes`, no such line, or a failure is locked. An unlocked Mac prints no
+  `CGSSessionScreenIsLocked` line at all, so that one is not read.
+- **The event.** One `mac-unlocked` event per unlock and step. It goes as my phone's answer does (`AT_ONCE` in
+  `lib/event_model.py`): past the lanes, the idle wait and the hourly budget, held only by a turn still going or by
+  someone typing in the orchestrator's window, since the Mac may lock again within minutes. Its delivery is marked
+  `at_once`, not `yours`: it is no word of mine and approves nothing. One not delivered when the Mac locks
+  again, or whose step was handed over or closed since, leaves the queue (`moot`), and the next unlock makes a new one.
+- **Handed over but not recorded as carried out.** A `delegated` or `update` entry on the item since the approval
+  counts as a hand-over, unless the Mac was locked at the readings around it. That unlock then reports the step no
+  more, but the next one does, saying when it was handed over and to check whether it was made before handing it
+  over again: a second upload is worse than a line too many, and an update about something else must not end the
+  watch. `bosun ledger resolve <id> done` ends it.
+- **While it is locked,** `bosun context` says since when each step waits (it reads the lock itself, so with events
+  off too), and the phone gets one at-the-Mac ask per approval, none once the step was handed over
+  ([phone-relay.md](phone-relay.md#one-list-of-what-waits-on-me)).
+- **The orchestrator reads the lock again** right before the hand-over (`policy.md`; its settings allow exactly that
+  `ioreg` call).
+
+Replayed on that case, with the lock times from the Mac's own log (`tests/unit/test_unlock_watch.py`): the Mac was
+unlocked for 12 minutes at 17:21 UTC the same day, with the orchestrator idle, so the step would have been reported
+then, 68 minutes after the approval and 15 hours before it was handed over; and, had it still waited, again at the
+unlock at 08:19 the next morning.
+
 ## Failure modes
 
 | What | Effect | Handling |
@@ -342,7 +376,8 @@ that holds a `working` item.
 | The prompt hook finds the lock held (a send, a ledger write) | nothing attached to this prompt | the events stay pending for the next prompt or the paste; it waits at most 2 seconds |
 | The prompt hook fails | nothing attached, the prompt goes as typed | always exit 0, the error in `events-<date>.log` |
 | A send crashes after claiming its events | the prompt hook leaves them for 15 minutes | then they are pending again |
-| The check for failed turns fails (an unreadable ledger) | no event for such a window in that run | an `ERROR` line in `events-<date>.log`; the delivery goes on, and the next run checks again |
+| The lock state cannot be read | it counts as locked: no event | the step stays in `bosun context`, and the next run reads again |
+| The check for failed turns, or for the Mac's unlock, fails (an unreadable ledger) | no event for such a window in that run | an `ERROR` line in `events-<date>.log`; the delivery goes on, and the next run checks again |
 | The dispatcher stops (old check-in loop, killed) | events wait for the hourly check-in | the watchdog's `events` check (stalled) |
 | I type into a window while bosun pastes | the combined prompt is recorded as mine | rare; the text shows it |
 | Misattribution in a window holding several items | a decision recorded on the wrong item | also-held listing; `said <id>` finds it from any held item; the policy asks when unclear |

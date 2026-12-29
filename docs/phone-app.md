@@ -134,7 +134,9 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - the "Type something." row of a question, which takes no text from the phone yet;
 - the orchestrator's proposals that the phone may not answer (a message to send to someone, any other outward
   call): they show with what they would do, and you approve them at the Mac, in the orchestrator's window;
-- a request whose answer from the phone didn't reach its window (above).
+- a request whose answer from the phone didn't reach its window (above);
+- "Unlock the Mac: ...": a step you approved that needs the Mac unlocked, such as a TestFlight upload. It comes once per
+  approval, with [events](events.md) on, and goes when you unlock the Mac; the orchestrator then hands the step over.
 
 **The orchestrator's proposals.** Some proposals you can approve from the phone: a task to accept, a plan on a task
 already accepted ("Approve plan", such as a pre-approval of work to come), a learning change that messages no one,

@@ -19,7 +19,7 @@ import console_ledger
 import decisions
 import phone_decisions
 import phone_proposals
-from phone_report import DecisionFacts, ProposalFacts
+from phone_report import DecisionFacts, ProposalFacts, UnlockFacts
 
 
 ON_PHONE = "On my phone now"
@@ -39,6 +39,10 @@ def decision_line(decision: DecisionFacts) -> str:
     recommended = decision.options[decision.recommended - 1] if decision.recommended else None
     options = decisions.options_text(decision.options, recommended)
     return f"- {decision.item_id}{on}: {decision.subject} (options: {options})"
+
+
+def unlock_line(unlock: UnlockFacts) -> str:
+    return f"- {unlock.item_id}: Unlock the Mac: {unlock.title} ({unlock.said})"
 
 
 def held_back(item: Mapping[str, Any], shown: set[str], book: Mapping[str, Any] | None = None) -> str | None:
@@ -62,12 +66,17 @@ def left_out_lines(items: Sequence[Mapping[str, Any]], shown: set[str]) -> list[
     return [f"- {item.get('id')}: {why}" for item, why in whys if why is not None]
 
 
-def lines(items: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The phone's asks from the ledger, then what the ledger holds that the phone leaves out, with why."""
+def lines(items: Sequence[Mapping[str, Any]], unlocks: Sequence[UnlockFacts] = ()) -> list[str]:
+    """The phone's asks from the ledger, with the steps it says to unlock the Mac for (<unlocks>), then
+    what the ledger holds that the phone leaves out, with why."""
     proposals = phone_proposals.proposal_facts(items)
     asked = phone_decisions.decision_facts(items)
-    shown = {p.item_id for p in proposals} | {d.item_id for d in asked}
-    on_phone = [*(proposal_line(p) for p in proposals), *(decision_line(d) for d in asked)]
+    shown = {p.item_id for p in proposals} | {d.item_id for d in asked} | {u.item_id for u in unlocks}
+    on_phone = [
+        *(proposal_line(p) for p in proposals),
+        *(decision_line(d) for d in asked),
+        *(unlock_line(u) for u in unlocks),
+    ]
     left_out = left_out_lines(items, shown)
     return [
         f"{ON_PHONE} ({len(on_phone)}):" if on_phone else f"{ON_PHONE}: {NOTHING}",

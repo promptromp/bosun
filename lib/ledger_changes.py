@@ -199,7 +199,7 @@ FIELDS: tuple[FieldRule, ...] = (
         *_under("items.*.fields", *SEALED_FIELDS),
         *_under("items.*.delegation", *TASK_HEADER),
         *_under("items.*.report", "summary", "open", "results"),
-        *_under("items.*.proposal", "action", "spec", "recap"),
+        *_under("items.*.proposal", "action", "spec", "recap", "needs_unlocked_mac"),
         *(f"{outcome}.reason" for outcome in OUTCOMES if outcome.endswith(".failed")),
         "sources.*",
     ),

@@ -65,6 +65,10 @@
 #                                                answer), at most 400 characters on 4 lines, kept
 #                                                with it: my phone's card and `list` show it. The
 #                                                same proposal with a new recap only replaces it
+#     [--needs-unlocked-mac]                     with any of them: the step needs the Mac unlocked (a
+#                                                TestFlight upload, signing). Once approved, bosun
+#                                                events tells the orchestrator when the Mac is
+#                                                unlocked, and context and my phone say it waits
 #   approve <id> --quote '<my exact words>'      I approved the pending proposal's action spec in
 #                                                chat: the guard lets exactly that call through,
 #                                                once. The quote must be my words in this session,

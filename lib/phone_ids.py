@@ -95,5 +95,15 @@ def decision_id(item_id: str, version: tuple[str, ...]) -> str:
     return f"{DECISION_PREFIX}:{_safe(item_id, limit=_PART_MAX_BYTES)}:{digest}"
 
 
+UNLOCK_PREFIX = "unlock"
+
+
+def unlock_id(item_id: str, approved: str) -> str:
+    """`unlock:<item>:<version>`, as proposal_id makes a proposal's: one per approval of a step that needs the
+    Mac unlocked. Only the Mac answers it, so nothing here reads one back."""
+    digest = hashlib.sha256(f"{item_id}\x00{approved}".encode()).hexdigest()[:_VERSION_LENGTH]
+    return f"{UNLOCK_PREFIX}:{_safe(item_id, limit=_PART_MAX_BYTES)}:{digest}"
+
+
 def is_decision_id(text: str) -> bool:
     return text.startswith(f"{DECISION_PREFIX}:")

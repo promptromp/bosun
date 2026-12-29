@@ -26,6 +26,7 @@ FORMAT_DIGESTS = {
     "ledger": {
         1: "74070ac131b5f1de8246337cf27a6c7a164dcf0d32a20e82b534b65da45df656",  # pragma: allowlist secret
         2: "c2629899b1a82a43952c1285f60baef7930740b204442d1354ab68520f765242",  # pragma: allowlist secret
+        3: "f241e78dccda77229ca3051b93cb27ed003e9e3f45ff45268f59825cd0b012c7",  # pragma: allowlist secret
     },
     "knowledge": {
         1: "75e67460be801fd70bbf88628c8457022ff7469e21aab11e1463393b7d200b4b",  # pragma: allowlist secret

@@ -939,6 +939,10 @@ PROPOSAL_STATUSES = {
     USED: "carried out, closing",
 }
 FAILED_LABEL = "the approved call failed; needs a new approval"
+# A proposal's mark that its step needs the Mac unlocked (`ledger propose --needs-unlocked-mac`): once it is
+# approved, lib/unlock_watch.py reports the unlock. It is no part of what my approval is for.
+NEEDS_UNLOCKED_MAC = "needs_unlocked_mac"
+NEEDS_UNLOCKED_TEXT = "needs the Mac unlocked"
 
 
 def proposal_status(proposal: dict[str, Any] | None) -> str | None:

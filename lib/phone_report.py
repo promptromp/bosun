@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from agent_files import Ask
-from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment, decision_id, proposal_id
+from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment, decision_id, proposal_id, unlock_id
 
 
 CONTRACT = 1
@@ -57,6 +57,10 @@ LEARNING_EFFECT = (
     "Reject closes it, rejected from the phone."
 )
 AT_MAC_CATEGORY = "ASK_AT_MAC"
+# An approved step that waits for the Mac to be unlocked (lib/unlock_watch.py): a dialog, which every phone
+# shows as something only the Mac can do.
+UNLOCK_KIND = "dialog"
+UNLOCK_EFFECT = "Unlock the Mac: the orchestrator is then told at once, and hands the approved step over."
 # A decision (lib/decisions.py): a choice the phone already shows with its buttons, its recommended option
 # starred when it has one, and my own words (voice or typed) for an answer of my own.
 DECISION_KIND = "question"
@@ -132,6 +136,17 @@ class DecisionFacts:
     parent_title: str
     opened_at: datetime  # when it was put to me (again)
     recommended: int | None = None  # the recommended option, 1-based (the phone's star)
+
+
+@dataclass(frozen=True)
+class UnlockFacts:
+    """An approved step that waits for the Mac to be unlocked, locked ever since (lib/unlock_watch.py). The
+    texts are already redacted."""
+
+    item_id: str
+    title: str  # the item's title
+    said: str  # what `bosun context` says of it: "approved, waits for the Mac to be unlocked since ..."
+    approved_at: datetime
 
 
 @dataclass(frozen=True)
@@ -213,6 +228,7 @@ class PhoneFacts:
     projects: tuple[str, ...] = ()  # what a compose may hint at: each repo window's folder name
     settled: tuple[SettledFacts, ...] | None = None  # None: not read (the report leaves `settled` out)
     exits: tuple[ExitFacts, ...] = ()
+    unlocks: tuple[UnlockFacts, ...] = ()
 
 
 def _aware(moment: datetime) -> datetime:
@@ -525,10 +541,34 @@ def _decision(facts: PhoneFacts, decision: DecisionFacts) -> tuple[datetime, dic
     return since, entry
 
 
+def _unlock(facts: PhoneFacts, unlock: UnlockFacts) -> tuple[datetime, dict[str, Any]]:
+    """An approved step that needs the Mac unlocked, as an ask only the Mac can answer, once per approval:
+    listed until the Mac is unlocked, so that its one notification goes once the Mac is left alone."""
+    since = _aware(unlock.approved_at)
+    entry: dict[str, Any] = {
+        "id": unlock_id(unlock.item_id, _time(since)),
+        "window": facts.window or "orchestrator",
+        "kind": UNLOCK_KIND,
+        "title": f"Unlock the Mac: {unlock.title or unlock.item_id}"[:PROPOSAL_TEXT_MAX],
+        "body": unlock.said[:PROPOSAL_TEXT_MAX],
+        "options": [],
+        "recommended": None,
+        "takesText": False,
+        "effect": UNLOCK_EFFECT,
+        "category": AT_MAC_CATEGORY,
+        "variant": "active",
+        "since": _time(since),
+        "item": unlock.item_id,
+        **_hold(facts, since, AT_MAC_CATEGORY),
+    }
+    return since, entry
+
+
 def _asks(facts: PhoneFacts) -> list[dict[str, Any]]:
     found = [_ask(facts, w, w.ask) for w in facts.windows if w.ask is not None]
     found += [_proposal(facts, p) for p in facts.proposals]
     found += [_decision(facts, d) for d in facts.decisions]
+    found += [_unlock(facts, u) for u in facts.unlocks]
     # longest wait first, then by window and id: the same state is the same report, whatever the order
     return [entry for _, entry in sorted(found, key=lambda pair: (pair[0], pair[1]["window"], pair[1]["id"]))]
 

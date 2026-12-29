@@ -87,6 +87,10 @@ and why, what each answer leads to, the recommendation, what happens without an 
 `ledger list` prints it under the proposal, your phone shows its first line on the card and all of it on the
 request's page, and the orchestrator repeats that same recap when it lists the proposal again.
 
+A step that needs the Mac unlocked (a TestFlight upload, any signing with the login keychain) is proposed with
+`--needs-unlocked-mac`. Once you approved it, it waits for the unlock, and [bosun reports that to the
+orchestrator](events.md#events-from-repo-sessions) at once. Added to a proposal you already approved, the flag keeps your approval.
+
 With `BOSUN_ORCHESTRATOR_MORNING_CHORES=0` the day's conversation starts idle instead, and the chores run only when
 you or a check-in ask for them.
 

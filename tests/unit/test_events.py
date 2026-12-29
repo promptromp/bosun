@@ -328,7 +328,9 @@ class PhoneAnswerTest(DispatcherTestCase):
         self.assertEqual(self.state().deliveries_on(NOW.astimezone().date()), 3)
         status = events.render_status(self.state_dir, NOW + timedelta(minutes=5))
         self.assertIn("deliveries in the last hour: 3\n", status)
-        self.assertIn("deliveries today: 3 (and 0 with a prompt, 1 with a phone answer)", status)
+        self.assertIn(
+            "deliveries today: 3 (and 0 with a prompt, 1 with a phone answer, 0 for the Mac's unlock)", status
+        )
         self.event(100)
         self.assertIn("3 deliveries in the last hour already", self.dispatch(NOW + timedelta(minutes=6)))
 
@@ -355,6 +357,45 @@ class PhoneAnswerTest(DispatcherTestCase):
         self.assertEqual(self.dispatch(), "skip: the orchestrator is waiting (for 900s)")
         self.records[ORCH_PID] = record("idle", 600)
         self.assertIn("yesterday's conversation", self.dispatch(name="orchestrator-2026-01-04"))
+        self.assertEqual(self.sent, [])
+
+
+class MacUnlockedTest(DispatcherTestCase):
+    """The Mac unlocked while an approved step waits for it: worth a turn at once, as it may lock again, but
+    no word of mine."""
+
+    def unlocked(self) -> Event:
+        said = "approved, and the Mac is unlocked now: hand it over"
+        return self.event(1, kind="mac-unlocked", origin="", summary=said, item="task:2026-01-05/aaaaaa")
+
+    def test_it_goes_at_once_and_says_what_to_do(self) -> None:
+        self.unlocked()
+        self.assertEqual(self.dispatch(), "delivered 1 event(s) to orchestrator (the Mac is unlocked)")
+        [sent] = self.sent
+        self.assertIn("task:2026-01-05/aaaaaa: approved, and the Mac is unlocked now: hand it over", sent)
+        self.assertIn("this line is no new one", sent)
+        self.assertIn("ioreg -n Root -d1", sent)
+
+    def test_past_the_hourly_budget_and_not_counted_in_it(self) -> None:
+        for minute in range(3):
+            self.event(100)
+            self.dispatch(NOW + timedelta(minutes=minute))
+        self.unlocked()
+        self.assertIn("delivered 1 event(s)", self.dispatch(NOW + timedelta(minutes=5)))
+        status = events.render_status(self.state_dir, NOW + timedelta(minutes=5))
+        self.assertIn("deliveries in the last hour: 3\n", status)
+        self.assertIn("0 with a phone answer, 1 for the Mac's unlock)", status)
+
+    def test_with_a_phone_answer_the_delivery_is_marked_as_that(self) -> None:
+        self.unlocked()
+        self.event(1, kind="phone-answer", origin="", summary="approved on the phone")
+        self.assertIn("2 event(s) to orchestrator (your answer on the phone)", self.dispatch())
+
+    def test_not_into_a_turn_nor_while_someone_types(self) -> None:
+        self.unlocked()
+        self.assertIn("skip: not pasting", self.dispatch(blocked="someone typed in it 0 minute(s) ago"))
+        self.records[ORCH_PID] = record("busy", 5)
+        self.assertEqual(self.dispatch(), "skip: the orchestrator is busy (for 5s)")
         self.assertEqual(self.sent, [])
 
 

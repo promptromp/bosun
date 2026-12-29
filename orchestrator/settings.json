@@ -24,6 +24,7 @@
       "Bash(bosun phone asks)",
       "Bash(bosun update note:*)",
       "Bash(bosun config:*)",
+      "Bash(ioreg -n Root -d1)",
       "Bash(gh pr list:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr checks:*)",

@@ -890,6 +890,13 @@ condition, and a decision I answered that waits to be applied. Those are the ord
   decision line is already on my phone: list it, never record it again or answer it for me. `chores.md` step 2
   names the context's list.
 
+**An approved step that waits for the Mac to be unlocked** ([events.md](events.md#the-mac-is-unlocked)) is an ask too,
+in the report and in `phone waiting`: kind `dialog`, category `ASK_AT_MAC`, id `unlock:<item>:<version>` with the
+approval's time in the version, so one notification per approval, and "Unlock the Mac: <title>" with since when it
+waits. It is listed by the last reading `bosun events` made (the report reads no lock itself, so with events off there
+is none), from the first locked one after the approval until the Mac is unlocked. No later lock lists it again. A phone
+app from before it shows it as any dialog, so it needs no new build.
+
 **Tests.** `tests/unit/test_ledger_activity.py` (the event, once, with its options; bosun's own),
 `tests/unit/test_phone_waiting.py` (both lists, at the Mac or on the phone, what is left out and why, a closed item
 in neither), the smoke sections `phone-report` and `context`, and `tests/llm/cases.py` E5b (a decision line listed,

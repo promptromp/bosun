@@ -125,6 +125,13 @@ def ledger_2_recommended(_ctx: Context) -> int:
     return 0
 
 
+def ledger_3_unlocked_mac(_ctx: Context) -> int:
+    """The ledger from format 2 to 3, whose field table syncs a proposal's mark that its step needs the Mac
+    unlocked (`proposal.needs_unlocked_mac`, `ledger propose --needs-unlocked-mac`). No ledger of format 2
+    holds one, as no command wrote it, so nothing on disk changes (as ledger_2_recommended)."""
+    return 0
+
+
 # Every migration, in order (see the module's docstring for what each must do).
 REGISTRY: tuple[Migration, ...] = (
     Migration(
@@ -133,6 +140,13 @@ REGISTRY: tuple[Migration, ...] = (
         2,
         ledger_2_recommended,
         "{n} items changed (a decision can now carry a recommended option, a proposal a recap)",
+    ),
+    Migration(
+        "ledger",
+        2,
+        3,
+        ledger_3_unlocked_mac,
+        "{n} items changed (a proposal can now say that its step needs the Mac unlocked)",
     ),
 )
 # Each store's format in this code, in the order they are migrated (the lock order).

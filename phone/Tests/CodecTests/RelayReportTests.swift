@@ -99,6 +99,23 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(record.window, "orchestrator")
   }
 
+  /// An approved step that waits for the Mac to be unlocked (Fixtures/phone-report-unlock.json, from
+  /// tools/contract_samples.py) is a dialog, which every build shows as one to answer at the Mac.
+  func testTheUnlockSampleIsADialogForTheMac() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(forResource: "Fixtures/phone-report-unlock", withExtension: "json"))
+    let report = try RelayReport.decode(Data(contentsOf: url))
+    XCTAssertEqual(report.asks.count, 1)
+    let unlock = try XCTUnwrap(report.asks.first)
+    XCTAssertTrue(unlock.id.hasPrefix("unlock:"))
+    XCTAssertFalse(unlock.takesText)
+    let record = unlock.record(deployment: "acme-laptop")
+    XCTAssertEqual(record.category, AskCategory.atMac)
+    XCTAssertEqual(record.options, [])
+    XCTAssertEqual(record.askId, unlock.id)
+    XCTAssertEqual(record.title, "Unlock the Mac: TestFlight build 38")
+  }
+
   func testDialogRecordHasNoButtons() throws {
     let dialog = try ask(
       ["kind": "dialog", "options": ["A", "B"], "category": "ASK_CHOICE", "recommended": 1])

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ import approvals
 import ledger
 import phone_waiting
 import pytest
+from phone_report import UnlockFacts
 
 
 TASK = "task:2026-12-06/aaaaaa"
@@ -74,6 +76,16 @@ def test_an_open_decision_and_a_proposal_are_what_the_phone_shows(state: Path) -
 def test_a_proposal_the_phone_may_not_answer_is_at_the_mac(state: Path) -> None:
     run("propose", PR, "--run", "gh pr comment https://github.com/acme/exporter/pull/102 --body thanks")
     assert lines(state)[1].endswith("(at the Mac)")
+
+
+def test_a_step_that_waits_for_the_mac_to_be_unlocked_is_listed(state: Path) -> None:
+    said = "approved, waits for the Mac to be unlocked since Mon 28 Dec 18:13"
+    unlock = UnlockFacts(TASK, "Contract fixtures", said, datetime(2026, 12, 28, 16, 13, tzinfo=UTC))
+    items = json.loads((state / "ledger.json").read_text())["items"]
+    assert phone_waiting.lines(list(items.values()), [unlock]) == [
+        "On my phone now (1):",
+        f"- {TASK}: Unlock the Mac: Contract fixtures ({said})",
+    ]
 
 
 def test_what_the_phone_leaves_out_is_listed_with_why(state: Path) -> None:

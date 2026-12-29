@@ -460,3 +460,42 @@ def test_a_long_command_goes_whole_as_its_own_kind_and_record() -> None:
     (short,) = phone_report.report(_facts(_window(ask=_ask())))["asks"]
     assert short["kind"] == "permission" and "command" not in short and "answerable" not in short
     assert short["id"].startswith("toolu-1:")
+
+
+def _unlock(**over: Any) -> phone_report.UnlockFacts:
+    fields = {
+        "item_id": "task:2026-12-28/aaaaaa",
+        "title": "TestFlight build 38",
+        "said": "approved, waits for the Mac to be unlocked since Mon 28 Dec 18:13",
+        "approved_at": NOW - timedelta(minutes=5),
+        **over,
+    }
+    return phone_report.UnlockFacts(**fields)
+
+
+def test_a_step_that_waits_for_the_unlock_is_one_ask_only_the_mac_answers() -> None:
+    [ask] = phone_report.report(_facts(unlocks=(_unlock(),), window="orchestrator"))["asks"]
+    assert (ask["kind"], ask["category"], ask["options"], ask["takesText"]) == (
+        "dialog",
+        "ASK_AT_MAC",
+        [],
+        False,
+    )
+    assert ask["title"] == "Unlock the Mac: TestFlight build 38"
+    assert ask["body"].startswith("approved, waits for the Mac to be unlocked since ")
+    assert ask["id"].startswith("unlock:")
+
+
+def test_the_unlock_ask_is_the_same_until_a_new_approval() -> None:
+    """The phone notifies once per id."""
+    first, same, new = (
+        phone_report.report(_facts(unlocks=(unlock,)))["asks"][0]["id"]
+        for unlock in (_unlock(), _unlock(title="renamed"), _unlock(approved_at=NOW))
+    )
+    assert first == same != new
+
+
+def test_the_unlock_ask_is_held_while_the_mac_is_in_use() -> None:
+    busy = phone_report.report(_facts(unlocks=(_unlock(),), idle_seconds=5))["asks"][0]
+    away = phone_report.report(_facts(unlocks=(_unlock(),), idle_seconds=600))["asks"][0]
+    assert busy != away
