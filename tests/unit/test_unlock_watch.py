@@ -19,6 +19,7 @@ import approvals
 import events
 import ledger
 import phone_live
+import phone_report
 import unlock_watch
 from event_model import AT_ONCE, MAC_UNLOCKED, YOURS, Event
 
@@ -109,9 +110,9 @@ def world(tmp_path: Path) -> World:
 # ---- the case it was made for --------------------------------------------------------------------
 
 
-def test_build_38_is_reported_at_each_unlock_until_it_is_handed_over(world: World) -> None:
+def test_build_38_is_reported_at_each_unlock_until_it_was_carried_out(world: World) -> None:
     """Approved 28 December 16:13:35 UTC with the Mac locked; unlocked 17:21:50 for 12 minutes, then on the
-    29th at 08:19:33, and handed over at 08:20:08."""
+    29th at 08:19:33, handed over at 08:20:08 and recorded as carried out at 08:30:13."""
     first, relocked = (
         datetime(2026, 12, 28, 17, 21, 50, tzinfo=UTC),
         datetime(2026, 12, 28, 17, 33, 57, tzinfo=UTC),
@@ -129,6 +130,7 @@ def test_build_38_is_reported_at_each_unlock_until_it_is_handed_over(world: Worl
     world.deliver(morning + timedelta(seconds=21))
     world.hand_over(morning + timedelta(seconds=35))
     assert world.tick(morning + timedelta(seconds=50), locked=False) == []
+    world.items[0]["proposal"] = None  # as `ledger resolve ... done` leaves it
     assert world.tick(morning + timedelta(hours=2), locked=True) == []
     assert world.tick(morning + timedelta(hours=3), locked=False) == []
     assert world.context(locked=False) == [unlock_watch.NONE]
@@ -234,21 +236,43 @@ def test_a_new_approval_starts_over(world: World) -> None:
 
 
 @pytest.mark.parametrize("event", ["delegated", "update"])
-def test_a_hand_over_while_unlocked_ends_it_for_later_unlocks_too(world: World, event: str) -> None:
-    """Whether the step was made is not on record, and a second upload is worse than a missed report."""
+def test_handed_over_while_unlocked_the_next_unlock_says_to_check_first(world: World, event: str) -> None:
+    """It is not recorded as carried out, so it is still reported, but never as one to hand over blindly."""
     world.tick(after(seconds=10), locked=True)
     world.tick(after(seconds=40), locked=False)
     world.hand_over(after(seconds=50), event)
-    world.tick(after(seconds=70), locked=False)
+    assert world.tick(after(seconds=70), locked=False) == []
     world.tick(after(hours=1), locked=True)
-    assert world.tick(after(hours=20), locked=False) == []
+    assert world.phone() == []
+    [waits] = world.context(locked=True)
+    assert "handed over" in waits and unlock_watch.CHECK_FIRST in waits
+    assert world.tick(after(hours=20), locked=False) == [TASK]
+    said = world.events()[-1].summary
+    assert unlock_watch.CHECK_FIRST in said and unlock_watch.HAND_OVER not in said
+    assert world.tick(after(hours=20, seconds=30), locked=False) == []
 
 
 def test_a_hand_over_between_an_unlocked_and_a_locked_reading_counts(world: World) -> None:
     world.tick(after(seconds=10), locked=False)
     world.hand_over(after(seconds=20))
     world.tick(after(seconds=40), locked=True)
-    assert world.tick(after(hours=1), locked=False) == []
+    assert world.tick(after(hours=1), locked=False) == [TASK]
+    assert unlock_watch.CHECK_FIRST in world.events()[-1].summary
+
+
+def test_a_hand_over_before_the_first_reading_counts_only_if_the_mac_is_unlocked_then(world: World) -> None:
+    """With the Mac locked at the first reading, nothing says that it was unlocked at the hand-over."""
+    world.hand_over(after(seconds=5))
+    world.tick(after(seconds=10), locked=True)
+    world.tick(after(hours=1), locked=False)
+    assert world.events()[-1].summary == unlock_watch.HAND_OVER
+
+
+def test_handed_over_right_after_the_approval_with_the_mac_unlocked(world: World) -> None:
+    world.hand_over(after(seconds=5))
+    assert world.tick(after(seconds=10), locked=False) == []
+    [line] = world.context(locked=False)
+    assert unlock_watch.CHECK_FIRST in line
 
 
 def test_an_update_while_the_mac_stays_locked_is_no_hand_over(world: World) -> None:
@@ -334,6 +358,33 @@ def test_a_broken_events_state_leaves_the_phones_report_whole(world: World) -> N
     folder.mkdir(parents=True)
     (folder / "state.json").write_text("{")
     assert phone_live.unlock_facts(world.state_dir, world.items) == ()
+
+
+def test_the_phones_report_asks_once_and_drops_it_at_the_unlock(
+    real: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the live facts, the report and its bookkeeping of the asks it sent."""
+
+    def run(argv: list[str]) -> str:
+        if argv[1:] == phone_live.SESSIONS:
+            return "[]"
+        raise OSError("nothing else runs")
+
+    env = {"BOSUN_STATE_DIR": str(real)}
+
+    def asks(at: datetime, locked: bool) -> list[dict[str, Any]]:
+        monkeypatch.setattr(unlock_watch, "mac_locked", lambda: locked)
+        assert unlock_watch.main(["tick"], {**env, "BOSUN_EVENTS_NOW": str(at.timestamp())}) == 0
+        found = phone_report.report(phone_live.facts(env, at, run=run, spawn=lambda: None))
+        assert not found["mac"]["status"].get("settled")
+        return [ask for ask in found["asks"] if ask["id"].startswith("unlock:")]
+
+    [first] = asks(after(minutes=1), locked=True)
+    assert (first["kind"], first["title"]) == ("dialog", "Unlock the Mac: TestFlight build 38")
+    [again] = asks(after(hours=1), locked=True)
+    assert again["id"] == first["id"]  # one ask, so one notification
+    assert asks(after(hours=2), locked=False) == []
+    assert asks(after(hours=3), locked=True) == []
 
 
 # ---- the command ---------------------------------------------------------------------------------

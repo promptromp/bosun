@@ -40,7 +40,8 @@ With `BOSUN_EVENTS_ENABLED=1`:
 - **An approved step that needs the Mac unlocked goes at the unlock.** A TestFlight upload, or any signing with the
   login keychain, fails while the Mac is locked. The orchestrator marks such a proposal (`--needs-unlocked-mac`). Once
   you approved it, bosun reads every 30 seconds whether the Mac is locked (`ioreg`, read-only), only while one waits.
-  At the unlock the orchestrator hears of it at once, once per unlock, checks the lock again and hands the step over.
+  At the unlock the orchestrator hears of it at once, once per unlock, checks the lock again and hands the step over;
+  a step handed over but not recorded as done is reported at the next unlock too, to be checked first.
   Until then `bosun context` says since when it waits, and your [phone](phone-app.md#setting-up-the-mac) tells you once to unlock
   the Mac. A lock state that cannot be read counts as locked.
 

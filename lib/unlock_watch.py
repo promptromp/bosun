@@ -8,12 +8,13 @@ the dispatcher. It reads the lock state (`ioreg`, read-only) and keeps, in the e
 - one `mac-unlocked` event per unlock and item, which the dispatcher sends at once (event_model.AT_ONCE).
   An approval given while the Mac is unlocked is reported too, unless the step was handed over by then;
 - which steps were handed over: a `bosun delegate` or `delegate --update` on the item since its approval,
-  made while the Mac was unlocked. Such a step is never reported again for that approval, since doing it
-  twice is worse (a second upload); one made while the Mac was locked counts for nothing;
+  made while the Mac was unlocked (one made while it was locked counts for nothing). Such a step still waits
+  until it is recorded as carried out, so the next unlock reports it too, but says to check first: doing it
+  twice is worse (a second upload). The unlock it was handed over in reports it no more;
 - until when the phone says that the Mac has to be unlocked: from the first locked reading after the approval
   to the next unlock, once per approval (`phone_waits`, which `bosun phone report` sends).
-An event whose step no longer waits (the Mac locked again, handed over, closed) is taken out of the queue, so
-the orchestrator never gets a stale one.
+An event that no longer holds (the Mac locked again, the step handed over since or closed) is taken out of
+the queue, so the orchestrator never gets a stale one.
 
 A lock state that cannot be read counts as locked.
 
@@ -40,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals
 import events
 import ledger
-from event_model import MAC_UNLOCKED, EventsError, new_event, short
+from event_model import MAC_UNLOCKED, Event, EventsError, new_event, short
 
 
 IOREG = ("ioreg", "-n", "Root", "-d1")
@@ -50,6 +51,7 @@ LOCKED = re.compile(r'"IOConsoleLocked"\s*=\s*(\w+)')
 HANDED = ("delegated", "update")
 VIA_MOOT = "moot"  # how an event leaves the queue when its step no longer waits
 HAND_OVER = "approved, and the Mac is unlocked now: hand it over"
+CHECK_FIRST = "not recorded as carried out: check whether it was, and hand it over again only if not"
 NONE = "(none)"
 
 Item = Mapping[str, Any]
@@ -101,7 +103,7 @@ class Seen:
     locked: bool = False  # the Mac was locked at some reading since the approval
     freed: bool = False  # it was unlocked after that: the phone has said its piece
     told: bool = False  # reported in this unlock
-    handed: bool = False  # handed over while the Mac was unlocked: over, for this approval
+    handed: bool = False  # handed over while the Mac was unlocked, for this approval
 
 
 @dataclass(frozen=True)
@@ -168,33 +170,60 @@ def look(one: Waiting, watch: Watch, locked: bool) -> Seen:
     seen = watch.items.get(one.item)
     if seen is None or seen.approved != iso(one.approved):
         seen = Seen(iso(one.approved))
-    seen = replace(seen, handed=handed_over(one, seen, watch, locked))
+    handed = handed_over(one, seen, watch, locked)
     if locked:
-        return replace(seen, locked=True, told=False)
-    return replace(seen, freed=seen.freed or seen.locked)
+        return replace(seen, handed=handed, locked=True, told=False)
+    told = seen.told or (handed and not seen.handed)  # handed over in this unlock: nothing to report in it
+    return replace(seen, handed=handed, freed=seen.freed or seen.locked, told=told)
 
 
 def step(
     watch: Watch, waits: Sequence[Waiting], locked: bool, now: datetime
-) -> tuple[Watch, list[Waiting], set[str]]:
-    """One reading: the watch after it, the steps to report now, and every item whose report still holds."""
+) -> tuple[Watch, list[tuple[Waiting, Seen]]]:
+    """One reading: the watch after it, and the steps to report now with what is known of each."""
     looked = {one.item: look(one, watch, locked) for one in waits}
-    ready = {item for item, seen in looked.items() if not locked and not seen.handed}
-    report = [one for one in waits if one.item in ready and not looked[one.item].told]
-    after = {item: replace(seen, told=True) if item in ready else seen for item, seen in looked.items()}
-    return Watch(iso(now), locked, after), report, ready
+    report = [(one, looked[one.item]) for one in waits if not locked and not looked[one.item].told]
+    after = {item: replace(seen, told=not locked) for item, seen in looked.items()}
+    return Watch(iso(now), locked, after), report
+
+
+# ---- what is said of a step -------------------------------------------------------------------------
+
+
+def since_text(approved: datetime) -> str:
+    """What `bosun context` and the phone say of a step while the Mac is locked."""
+    return f"approved, waits for the Mac to be unlocked since {approved.astimezone():%a %d %b %H:%M}"
+
+
+def handed_text(one: Waiting) -> str:
+    when = f" {one.handed.astimezone():%a %d %b %H:%M}" if one.handed else ""
+    return f"approved, handed over{when}, {CHECK_FIRST}"
+
+
+def now_text(one: Waiting, seen: Seen) -> str:
+    """What is said of a step with the Mac unlocked."""
+    return f"the Mac is unlocked now; {handed_text(one)}" if seen.handed else HAND_OVER
 
 
 # ---- one run -------------------------------------------------------------------------------------
 
 
-def queue(directory: Path, report: Sequence[Waiting], now: datetime) -> None:
+def queue(directory: Path, report: Sequence[tuple[Waiting, Seen]], now: datetime) -> None:
     """One event for each step of <report>, for a caller that holds the events' lock."""
-    for number, one in enumerate(report):
+    for number, (one, seen) in enumerate(report):
         at = now + timedelta(microseconds=number)  # an event's id is its time
         detail = f"| {short(one.action)}" if one.action else ""
-        event = new_event(MAC_UNLOCKED, item=one.item, summary=HAND_OVER, detail=detail, now=at)
+        event = new_event(MAC_UNLOCKED, item=one.item, summary=now_text(one, seen), detail=detail, now=at)
         events.write(directory, event)
+
+
+def stale(event: Event, waits: Mapping[str, Waiting], locked: bool) -> bool:
+    """Whether a queued <event> no longer holds: the Mac is locked again, or its step waits no more or was
+    handed over since."""
+    one = waits.get(event.item)
+    if locked or one is None:
+        return True
+    return one.handed is not None and iso(one.handed) >= iso(datetime.fromisoformat(event.at))
 
 
 def tick(state_dir: Path, items: Iterable[Item], read_lock: Callable[[], bool], now: datetime) -> None:
@@ -206,9 +235,10 @@ def tick(state_dir: Path, items: Iterable[Item], read_lock: Callable[[], bool], 
         state = events.State.load(directory)
         if not waits and not state.mac_lock:
             return
-        watch, report, ready = step(Watch.of(state.mac_lock), waits, locked, now)
+        watch, report = step(Watch.of(state.mac_lock), waits, locked, now)
         queued = [e for e in events.pending(directory, state) if e.type == MAC_UNLOCKED]
-        state.mark([e for e in queued if e.item not in ready], VIA_MOOT, now)
+        by_item = {one.item: one for one in waits}
+        state.mark([e for e in queued if stale(e, by_item, locked)], VIA_MOOT, now)
         queue(directory, report, now)
         state.mac_lock = asdict(watch) if waits else {}
         state.save(directory)
@@ -217,27 +247,24 @@ def tick(state_dir: Path, items: Iterable[Item], read_lock: Callable[[], bool], 
 # ---- what the other commands show ----------------------------------------------------------------
 
 
-def since_text(approved: datetime) -> str:
-    """What `bosun context` and the phone say of a step while the Mac is locked."""
-    return f"approved, waits for the Mac to be unlocked since {approved.astimezone():%a %d %b %H:%M}"
-
-
 def saved_watch(state_dir: Path) -> Watch:
     return Watch.of(events.State.load(events.events_dir(state_dir)).mac_lock)
 
 
 def lines(items: Iterable[Item], watch: Watch, read_lock: Callable[[], bool]) -> list[str]:
-    """`bosun context`'s line per step not handed over yet: that it waits, or that it can go now (its event
-    may have gone out with a check-in, which reads this instead)."""
+    """`bosun context`'s line per step not recorded as carried out: that it waits, that it can go now (its
+    event may have gone out with a check-in, which reads this instead), or that it was handed over."""
     waits = waiting(items)
     if not waits:
         return [NONE]
     locked = read_lock()
-    left = [one for one in waits if not look(one, watch, locked).handed]
+    return [f"- {one.item}: {context_text(one, look(one, watch, locked), locked)}" for one in waits]
+
+
+def context_text(one: Waiting, seen: Seen, locked: bool) -> str:
     if locked:
-        return [f"- {one.item}: {since_text(one.approved)}" for one in left] or [NONE]
-    done = "if that was done already: bosun ledger resolve"
-    return [f"- {one.item}: {HAND_OVER} ({done} {shlex.quote(one.item)} done)" for one in left] or [NONE]
+        return handed_text(one) if seen.handed else since_text(one.approved)
+    return f"{now_text(one, seen)} (if it was carried out: bosun ledger resolve {shlex.quote(one.item)} done)"
 
 
 def phone_waits(items: Iterable[Item], watch: Watch) -> list[Waiting]:

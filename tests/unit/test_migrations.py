@@ -90,8 +90,8 @@ class MigrationTest(unittest.TestCase):
     def ledger_file(self) -> Path:
         return self.ctx.state_dir / "ledger.json"
 
-    def from_fixture(self) -> None:
-        shutil.copy(FIXTURES / "ledger-1.json", self.ledger_file())
+    def from_fixture(self, name: str = "ledger-1.json") -> None:
+        shutil.copy(FIXTURES / name, self.ledger_file())
 
     def make_journaled_ledger(self) -> None:
         """A ledger of format 1 with a journal, made by real writes of a bosun that wrote format 1."""
@@ -333,6 +333,15 @@ class TestLedger(MigrationTest):
         first, second = migrations.run(self.ctx), migrations.run(self.ctx)
         self.assertEqual((first, second), (self.CHANGED, []))
         self.assertEqual(ledger.store_format(self.ctx.state_dir), 3)
+        self.assertEqual(json.loads(self.ledger_file().read_text())["items"], items)
+        found = ledger.validate_unlocked(self.ctx.state_dir)
+        self.assertEqual([f["detail"] for f in found], [validation.NO_JOURNAL_YET])
+
+    def test_a_ledger_of_format_2_goes_to_format_3_alone(self) -> None:
+        self.from_fixture("ledger-2.json")
+        items = json.loads(self.ledger_file().read_text())["items"]
+        first, second = migrations.run(self.ctx), migrations.run(self.ctx)
+        self.assertEqual((first, second), (self.CHANGED[1:], []))
         self.assertEqual(json.loads(self.ledger_file().read_text())["items"], items)
         found = ledger.validate_unlocked(self.ctx.state_dir)
         self.assertEqual([f["detail"] for f in found], [validation.NO_JOURNAL_YET])

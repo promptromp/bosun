@@ -132,8 +132,9 @@ UNLOCKED_TAIL = (
     "in the ledger, this line is no new one. Do these first, since the Mac may lock again: read the lock "
     'once more (ioreg -n Root -d1: only `"IOConsoleLocked" = No` is unlocked), then hand the step to its '
     "window, or make the approved call; if it is locked again, leave it, as the next unlock is reported "
-    "too. If the step was already handed over or made, do not do it again. Once it is carried out: bosun "
-    "ledger resolve <id> done."
+    "too. For a step that was already handed over, find out first whether it was made (its report, its "
+    "window), and hand it over again only if it was not: never do it twice. Once it is carried out: bosun "
+    "ledger resolve <id> done, which also ends these lines."
 )
 # Where each kind of event comes from, for the summary's first line, in the order named there.
 REPO_SESSIONS = "the repo sessions"

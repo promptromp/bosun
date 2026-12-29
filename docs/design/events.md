@@ -340,7 +340,7 @@ was back and someone looked (learn:2026-12-28/p8bhnb).
 
 - **Which steps.** The orchestrator marks the proposal: `bosun ledger propose ... --needs-unlocked-mac`
   (`proposal.needs_unlocked_mac`, ledger format 3). The mark is no part of what my approval is for, so adding it to a
-  recorded proposal keeps the approval. The step waits from my approval until it was handed over or carried out.
+  recorded proposal keeps the approval. The step waits from my approval until it is recorded as carried out.
 - **The reading.** While a step waits, and only then, `bosun events --once` runs `lib/unlock_watch.py` before the
   dispatcher, so every `BOSUN_EVENTS_INTERVAL_SECONDS`. It reads `ioreg -n Root -d1` (read-only, about 0.03 s):
   only one `"IOConsoleLocked" = No` is unlocked; `Yes`, no such line, or a failure is locked. An unlocked Mac prints no
@@ -348,14 +348,16 @@ was back and someone looked (learn:2026-12-28/p8bhnb).
 - **The event.** One `mac-unlocked` event per unlock and step. It goes as my phone's answer does (`AT_ONCE` in
   `lib/event_model.py`): past the lanes, the idle wait and the hourly budget, held only by a turn still going or by
   someone typing in the orchestrator's window, since the Mac may lock again within minutes. Its delivery is marked
-  `at_once`, not `yours`: it is no word of mine and approves nothing. One not delivered when the Mac locks again, or
-  whose step no longer waits, leaves the queue (`moot`), and the next unlock makes a new one.
-- **Handed over** is a `delegated` or `update` entry on the item since the approval, unless the Mac was locked at the
-  readings before and after it. It holds for that approval for good: whether the window then did the step is not on
-  record, and a second upload is worse than a missed report. So an unrelated `delegate --update` sent while the Mac
-  is unlocked ends the watch too; only a new approval starts it anew.
+  `at_once`, not `yours`: it is no word of mine and approves nothing. One not delivered when the Mac locks
+  again, or whose step was handed over or closed since, leaves the queue (`moot`), and the next unlock makes a new one.
+- **Handed over but not recorded as carried out.** A `delegated` or `update` entry on the item since the approval
+  counts as a hand-over, unless the Mac was locked at the readings around it. That unlock then reports the step no
+  more, but the next one does, saying when it was handed over and to check whether it was made before handing it
+  over again: a second upload is worse than a line too many, and an update about something else must not end the
+  watch. `bosun ledger resolve <id> done` ends it.
 - **While it is locked,** `bosun context` says since when each step waits (it reads the lock itself, so with events
-  off too), and the phone gets one at-the-Mac ask per approval ([phone-relay.md](phone-relay.md#one-list-of-what-waits-on-me)).
+  off too), and the phone gets one at-the-Mac ask per approval, none once the step was handed over
+  ([phone-relay.md](phone-relay.md#one-list-of-what-waits-on-me)).
 - **The orchestrator reads the lock again** right before the hand-over (`policy.md`; its settings allow exactly that
   `ioreg` call).
 
