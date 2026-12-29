@@ -30,7 +30,8 @@ background work, nor a scheduled one while bosun is stopped by `bosun quit`.
 2. **An analysis:** one headless Claude with no tools, no MCP servers and none of your plugins reads the digest
    and returns findings (a stall, a mishap, a duplicate message, a correction you repeated, a missing rule, a setup
    or outreach idea, a memory note), each with evidence quoted from the digest. A finding whose quote is not in the
-   digest is dropped.
+   digest is dropped. A proposal with a limit or a matching rule says what that rule would have done in the case it
+   cites; when the digest lacks the times to tell, it gives no number and says what to measure first.
 3. **Proposals:** each new finding with a change becomes a `learn:<YYYY-MM-DD>/<id>` ledger item holding the exact
    change, and the orchestrator lists it under *Needs your approval*. Findings are remembered, so a later run counts
    a known problem again instead of proposing it twice.

@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 used-by: lib/learn.py (`bosun learn`), as the system prompt of one headless Claude with no tools
 site-additions: $BOSUN_CONFIG_DIR/learn.md is appended
 ---
@@ -113,7 +113,16 @@ the target where the change belongs:
 
 The text must stand on its own, be specific, not repeat what the instructions in force already say,
 and stay under 1500 characters. No secrets, no judgements about people, nothing about people beyond
-how they work with the user. `rationale`: one or two sentences linking the change to the evidence.
+how they work with the user. `rationale`: one or two sentences linking the change to the evidence, and
+the result of the check below when the change has a rule to check.
+
+When a proposal contains a threshold, time limit or matching rule, apply it to the events you cite as
+evidence, using their times in the digest, and state the result in the rationale (for example: "the
+two decisions were 508 minutes apart, so a 30-minute limit would miss them"). If the rule would not
+have caught the cited case, change the rule. If the digest does not show the needed times, do not give
+a number: say what the window must measure first. The digest shows only what happened inside its window,
+so an item created before it has no creation time there: do not take the time an item is first mentioned
+for the time it was made.
 
 ## Output
 

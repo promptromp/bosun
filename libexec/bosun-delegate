@@ -13,7 +13,8 @@
 #
 # The task text is the header (ledger ids, link, requester, ask, details), then the block of each
 # type in the order given, then the rules every task shares (orchestrator/tasks/_common.md). The
-# orchestrator never writes the rules itself, so they cannot drift from the files. Once the task is
+# orchestrator never writes the rules itself, so they cannot drift from the files. A task spawned from
+# a repo-change learning also says to replay the proposed rule on its own case first. Once the task is
 # delivered, the ledger records the window and the header on each item (`bosun ledger
 # delegation <id>`).
 #

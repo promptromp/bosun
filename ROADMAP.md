@@ -274,6 +274,12 @@ same question to the owner (learn:2026-12-27/v8rwrf). `bosun ledger decide` now 
 decision open on the item, or when the orchestrator asks while the item's window is busy, and says which decision to
 use; `--another` records a separate question.
 
+**Done (2026-12-29): a rule learning proposes is tried on the case it cites.** Learning proposed to refuse a second
+decision within 30 minutes of the first, for a pair that was 508 minutes apart (learn:2026-12-28/fx7y3n). Its prompt
+now applies a threshold or matching rule to the events it cites, or gives no number when the digest lacks their times,
+and `bosun delegate` tells the window that builds one to replay it on its own case first. Open: whether the digest
+should give an item's creation time when that is older than the digest's window, as it was for the first of that pair.
+
 **Done (2026-12-27): a delegated task told to wait raises no `ledger-stuck` alert.** Only the `accepted` list above
 read whether the last update says to wait; the alert, and the delegated lines of **Stuck**, did not, so a task told
 "Wait for my go on Monday; no need to report before then" alerted after 8 hours (learn:2026-12-25/r0x7x3). Both now

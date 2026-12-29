@@ -87,6 +87,16 @@ evidence rather than static framework files.
 may join two parts of one line). Findings with no quote found are dropped and listed in the
 report. This is the main guard against invented findings, and it is cheap.
 
+**A rule is tried on its own case.** A change learning proposed was built as it said, a refusal of a second
+decision within 30 minutes of the first, and would have missed the pair it cited: those two were 508 minutes
+apart. So the prompt (version 4) has the analysis apply any threshold, time limit or matching rule to the events
+it cites, with their times in the digest, and state the result in the rationale; without the times it gives no
+number, and says what to measure first. That pair is such a case: its first decision was recorded before the
+digest's window began, so the digest had no time for it. The analysis cannot run anything, so the task checks
+again: `bosun delegate` adds a line to a task spawned from a `repo-change` learning (`replay_lines`,
+`lib/delegate.py`), to replay the rule on its case first and to report an alternative before building one that
+would not have caught it.
+
 **De-duplication.** `learn/state.json` remembers every finding by key: first and last seen, times
 seen, the `learn:` item proposed for it with digests of its change and of its proposal's action,
 and what happened to it (reported, proposed, applied, rejected, synced from that item). The
