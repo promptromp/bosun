@@ -233,14 +233,7 @@ final class PhoneModel: ObservableObject {
 
   func loadAsks() async {
     if demo {
-      let now = Date()
-      asks =
-        DemoLaunch.empty
-        ? []
-        : DemoData.asks(now: now) + (DemoLaunch.proposal ? [DemoData.proposal(now: now)] : [])
-          + (DemoLaunch.command ? [DemoData.command(now: now)] : [])
-          + (DemoLaunch.compose ? [DemoData.composeProposal(now: now)] : [])
-      if DemoLaunch.stress { asks = DemoData.stressed(asks) }
+      asks = Self.demoAsks(now: Date())
       asksError = nil
       answerDemoUnsent()
       recompute()

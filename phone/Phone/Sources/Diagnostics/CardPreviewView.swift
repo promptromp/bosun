@@ -44,7 +44,9 @@ struct CardPreviewView: View {
         CardState.waiting(asks[0], by: "app", at: now)
           .handled(CardHandled.line(.expired), by: "button-stale", at: now, more: 0)
       ),
-    ] + [atMac].compactMap { $0 }.map { ("Needs you at the Mac", $0) }
+    ] + [atMac].compactMap { $0 }.map { ("Needs you at the Mac", $0) } + [
+      ("Notice", CardState.waiting(DemoData.notice(now: now), by: "app", at: now))
+    ]
   }
 
   private func settled(_ answer: String, choice: Bool, _ now: Date, place: String = "mac") -> SettledAsk {
