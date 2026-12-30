@@ -1,5 +1,6 @@
 // bosun's notice that an approval went to the wrong window (`-bosunDemoNotice`): nothing on its card or its page
 // answers it or names the Mac, and a tap on its notification opens the Waiting list, whatever was open.
+import UserNotifications
 import XCTest
 
 @MainActor
@@ -55,6 +56,11 @@ final class NoticeUITests: XCTestCase {
     return app
   }
 
+  /// Returns once the system's notification service answers, which took over a minute on a new simulator.
+  private func notificationsAnswer() async {
+    _ = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+  }
+
   /// Leaves the app and taps its notification in Notification Center.
   private func tapNotification(_ title: String, of app: XCUIApplication) {
     XCUIDevice.shared.press(.home)
@@ -62,11 +68,16 @@ final class NoticeUITests: XCTestCase {
     XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 10))
     let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
     let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
-    top.press(forDuration: 0.1, thenDragTo: bottom)
     let alert = springboard.descendants(matching: .any)
       .matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS %@", title))
       .firstMatch
-    XCTAssertTrue(alert.waitForExistence(timeout: 60), "the notification")
+    // One that arrives while Notification Center is open does not show in it: closed and opened again.
+    for _ in 1...6 {
+      top.press(forDuration: 0.1, thenDragTo: bottom)
+      if alert.waitForExistence(timeout: 10) { break }
+      XCUIDevice.shared.press(.home)
+    }
+    XCTAssertTrue(alert.exists, "the notification")
     alert.tap()
     // Notification Center answers some taps with a hint to slide it open instead, which is the same action.
     if !app.wait(for: .runningForeground, timeout: 5) {
@@ -77,7 +88,8 @@ final class NoticeUITests: XCTestCase {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "opened by its notification")
   }
 
-  func testItsNotificationOpensTheWaitingList() {
+  func testItsNotificationOpensTheWaitingList() async {
+    await notificationsAnswer()
     let app = leftOnHistory(with: notice)
     tapNotification("Approval in the wrong window", of: app)
     let list = app.navigationBars["Waiting"]
@@ -85,7 +97,8 @@ final class NoticeUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["title-\(notice)"].waitForExistence(timeout: 5))
   }
 
-  func testItsNotificationClosesSettings() {
+  func testItsNotificationClosesSettings() async {
+    await notificationsAnswer()
     let app = launch(["-bosunTab", "settings", "-bosunDemoAlert", notice])
     let settings = app.navigationBars["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -94,7 +107,20 @@ final class NoticeUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["title-\(notice)"].isHittable, "the list in front")
   }
 
-  func testAnotherRequestsNotificationLeavesTheTab() {
+  func testItsNotificationClosesACommandSheet() async {
+    await notificationsAnswer()
+    let app = launch([
+      "-bosunTab", "macs", "-bosunOpenMac", "Lab", "-bosunOpenCommand", "refresh", "-bosunDemoAlert", notice,
+    ])
+    let sentence = app.descendants(matching: .any)["command-sentence"].firstMatch
+    XCTAssertTrue(sentence.waitForExistence(timeout: 10))
+    tapNotification("Approval in the wrong window", of: app)
+    XCTAssertTrue(sentence.waitForNonExistence(timeout: 10), "the sheet closed")
+    XCTAssertTrue(app.staticTexts["title-\(notice)"].isHittable, "the list in front")
+  }
+
+  func testAnotherRequestsNotificationLeavesTheTab() async {
+    await notificationsAnswer()
     let app = leftOnHistory(with: "ask-demo-choice-plain")
     tapNotification("Which environment", of: app)
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5), "as before")

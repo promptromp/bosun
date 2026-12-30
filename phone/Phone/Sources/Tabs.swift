@@ -164,8 +164,8 @@ struct RootView: View {
       router.settingsShown = false
       selection = .waiting
     }
-    // A tap on a notice's notification: the Waiting list, over whatever was open. A sheet with words being written
-    // (compose, a voice answer) stays, the list behind it.
+    // A tap on a notice's notification: the Waiting list, over whatever was open. A sheet with something unfinished
+    // (words, a voice answer, a schedule being edited) stays, the list behind it.
     .onChange(of: router.waitingListAsked, initial: true) { _, asked in
       guard asked else { return }
       router.settingsShown = false

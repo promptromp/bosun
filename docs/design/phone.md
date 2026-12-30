@@ -444,7 +444,8 @@ proposal, because the notification and the Lock Screen card have only the id.
 - **Its page** says there is nothing to answer on it and where the items are. The Lock Screen card says "For your
   information", and Siri, asked to approve or answer while it is the latest, that it is only a notice.
 - **A tap on its notification opens the Waiting list** (`Notice.opensWaiting`), whichever tab, page or Settings the app
-  was left on. A sheet with words you are writing stays, with the list behind it. Clearing the notification opens
+  was left on; a command not sent yet closes. A sheet with something unfinished of yours (words, a voice answer, a
+  schedule being edited) stays, with the list behind it, since closing it would lose that. Clearing the notification opens
   nothing, and a tap on any other request's still opens the app where it was left.
 
 `-bosunDemoNotice` puts one in the demo, and `-bosunDemoAlert <ask id>` has a UI test tap its real notification.
