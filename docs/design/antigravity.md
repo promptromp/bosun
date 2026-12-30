@@ -394,6 +394,14 @@ sandbox.
   contents of this project?") or the sign-in screen ("You are currently not signed in"). `bosun send` refuses a
   window at a question, as for Codex. One Enter submits a paste; a paste while busy is queued by `agy` and sent
   when the turn ends.
+- **What I typed** (2026-12-30, 1.6.6, one window's `transcript_full.jsonl` with 223 prompts, `lib/agy_said.py`). The
+  hook payloads' `transcriptPath` names it. A prompt is a `USER_INPUT` whose text, between `<USER_REQUEST>` tags, is
+  the hook's `lastUserInput`; what the window shows is a `PLANNER_RESPONSE` with `content`. The `schedule` tool takes
+  its `Prompt` as a JSON string, with a delay, a condition or a cron expression, and a timer that fires comes as a
+  `SYSTEM_MESSAGE`: 459 of them, none of which bosun recorded as mine. From these come the notice of an approval in
+  the wrong window ([phone-relay.md](phone-relay.md)) and the check for a session's own scheduled prompts
+  ([events.md](events.md#shape)). Not seen: whether `agy` has written the prompt when the hook runs, so the notice
+  waits up to 5 seconds for it.
 - **What shared code gains**, each asked of the profile, as Part 1 set out: an agent's own hooks (a field
   beside `TurnEnd`, which has Codex's shape), a step a launch takes once per machine (the plugin), the command
   that updates an agent (`agy update`), and the uninstall and backup tables' rows for an agent's state files,

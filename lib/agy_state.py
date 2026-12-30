@@ -160,6 +160,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_asks
 import agy_hold
 import agy_safe
+import agy_said
 import prompt_bridge
 import relaxed
 import run_locked
@@ -1079,6 +1080,13 @@ def refuse_resume(conversation_id: str, resumed: str, env: Mapping[str, str]) ->
     return answer
 
 
+def record_said(said: str, payload: Mapping[str, Any], env: Mapping[str, str]) -> None:
+    """Hand what was typed to the user-prompt hook, with the transcript that has it (lib/agy_said.py)."""
+    transcript = str(payload.get("transcriptPath") or "")
+    body = {"prompt": said, "session_id": str(payload.get("conversationId")), "transcript_path": transcript}
+    run_hook(["user-prompt", "--harness", HARNESS, "--window", env["BOSUN_WINDOW"], json.dumps(body)], env)
+
+
 def pre_invocation(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """Busy before a model call, unless the window resumed another conversation than bosun asked for. With
     events on, what was said (lastUserInput, which agy repeats on every model call of a turn) is recorded
@@ -1098,8 +1106,7 @@ def pre_invocation(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
         fields["lastSaid"] = said
     write_status(name, **fields)
     if new:
-        body = json.dumps({"prompt": said, "session_id": conversation_id})
-        run_hook(["user-prompt", "--window", env["BOSUN_WINDOW"], body], env)
+        record_said(said, payload, env)
     return ""
 
 
@@ -2574,6 +2581,7 @@ PROFILE = Profile(
     connectors="connectors_agy",
     plugins="connectors_agy",
     hooks=HOOKS,
+    prompts=agy_said.READER,
     setup=SETUP,
     update_args=("update",),
     records_only_launched=True,

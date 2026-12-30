@@ -208,6 +208,12 @@ def event(file: object, payload: dict[str, object]) -> None:
     print(json.dumps({"timestamp": now(), "type": "event_msg", "payload": payload}), file=file)
 
 
+def spoken(file: object, kind: str, text: str) -> None:
+    """What was said, as 0.180.0 records it: a UserMessage as it arrives, an AgentMessage for a reply."""
+    item = {"type": kind, "content": [{"type": "text", "text": text}]}
+    event(file, {"type": "item_completed", "item": item})
+
+
 def prompt_box(sidebar: str = "") -> str:
     """0.174's input box, empty: the mark between two rules, the status lines right under the lower one, and
     the cursor put back after the mark, so that what is typed (the terminal's echo) shows in the box. With
@@ -277,6 +283,7 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
     said = {"type": "message", "role": "user", "text": prompt}
     print(json.dumps({"timestamp": now(), "type": "response_item", "payload": said}), file=file)
     event(file, {"type": "task_started"})
+    spoken(file, "UserMessage", prompt)
     reply = asked(file, prompt, start)
     if reply is None:
         event(file, {"type": "turn_aborted"})
@@ -287,6 +294,7 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
         event(file, {"type": "task_complete", "last_agent_message": None, "error": {"message": error}})
         print(f"■ {error}\n\n{prompt_box()}", end="", flush=True)
         return
+    spoken(file, "AgentMessage", reply)
     event(file, {"type": "task_complete", "last_agent_message": "ok"})
     payload = {
         "type": "agent-turn-complete",

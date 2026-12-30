@@ -317,7 +317,8 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   `lib/phone_proposals.py` (the orchestrator's proposals the report sends, and the phone's Approve or Reject of one,
   written in process under the ledger's lock; what the phone may answer is `approvals.phone_scope_problem`, which the
   guard asks too), `lib/misplaced_approval.py` (an approval I typed in a window that waits for none: the prompt hook keeps it, the
-  report says it once, and it approves nothing), `lib/phone_decisions.py` (the open decisions the report sends as choices, and my answer to one,
+  report says it once, and it approves nothing; what the window had said before is read by its agent's `Profile.prompts`, a
+  `PromptReader`: `lib/agy_said.py` for `agy`), `lib/phone_decisions.py` (the open decisions the report sends as choices, and my answer to one,
   an option or my words, recorded as decided; it approves nothing) and
   `lib/phone_relay.py` (the relay's bundle checked and placed, the deployment id written once, `status` and
   `doctor`); the launchd job is `templates/launchd-relay.plist` (`relay_label`, `render_relay_plist` in
