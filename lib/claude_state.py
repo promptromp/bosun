@@ -1682,6 +1682,40 @@ def tool_uses(entry: dict[str, Any], at: datetime) -> list[CallResult]:
     ]
 
 
+# The tools a session schedules a prompt of its own with (`/loop` too). When it fires, the UserPromptSubmit
+# hook gets it as any prompt, with nothing that says where it came from (2.1.358), and the transcript's entry
+# that does (`turnOrigin`) is written at about the same moment, so only the call's own text tells it apart.
+SCHEDULING_TOOLS = ("CronCreate", "ScheduleWakeup")
+
+
+def scheduled_prompts(transcript: Path) -> frozenset[str]:
+    """The text of every prompt the session scheduled for itself, trimmed; none when <transcript> cannot be
+    read. Only a line that names one of the tools is parsed: a transcript can be hundreds of MB."""
+    names = tuple(f'"{name}"' for name in SCHEDULING_TOOLS)
+    found: set[str] = set()
+    try:
+        with transcript.open(errors="replace") as fh:
+            for line in fh:
+                if '"tool_use"' in line and any(name in line for name in names):
+                    found.update(_scheduled_in(line))
+    except OSError:
+        return frozenset()
+    return frozenset(found - {""})
+
+
+def _scheduled_in(line: str) -> list[str]:
+    """The prompts of the scheduling calls in one transcript line (a call may come again, without a time)."""
+    try:
+        entry = json.loads(line)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(entry, dict) or not isinstance(entry.get("message"), dict):
+        return []
+    calls = [block for block in content_blocks(entry, "tool_use") if block.get("name") in SCHEDULING_TOOLS]
+    inputs = [call["input"] for call in calls if isinstance(call.get("input"), dict)]
+    return [str(given.get("prompt") or "").strip() for given in inputs]
+
+
 def read_events(transcript: Path, since: datetime, until: datetime) -> tuple[list[Event], int]:
     """The events of <transcript> between <since> and <until>, and how many tool calls it made."""
     reader = TranscriptReader(since, until)

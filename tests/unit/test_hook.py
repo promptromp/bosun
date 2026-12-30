@@ -221,6 +221,43 @@ class HookTest(unittest.TestCase):
         self.assertEqual(events.read_queue(events.events_dir(self.state_dir)), [])
         self.assertEqual(self.log().count("skipped in exporter: not typed by me"), 6)
 
+    def scheduling_session(self, *prompts: str) -> str:
+        """The transcript of a session that scheduled <prompts> for itself."""
+        path = self.state_dir / "s-1.jsonl"
+        calls = [
+            {"type": "tool_use", "id": f"toolu_{n}", "name": "CronCreate", "input": {"prompt": prompt}}
+            for n, prompt in enumerate(prompts)
+        ]
+        entries = [{"type": "assistant", "message": {"content": [call]}} for call in calls]
+        path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+        return str(path)
+
+    def in_session(self, transcript: str, prompt: str) -> None:
+        self.run_hook(json.dumps({**json.loads(self.payload(prompt)), "transcript_path": transcript}))
+
+    def test_a_prompt_the_session_scheduled_is_not_mine(self) -> None:
+        transcript = self.scheduling_session("Daily export check.\n\n1. Read the totals.\n")
+        self.in_session(transcript, "Daily export check.\n\n1. Read the totals.")
+        self.assertEqual(self.said(), [])
+        self.assertEqual(events.read_queue(events.events_dir(self.state_dir)), [])
+        self.assertIn("skipped in exporter: scheduled by the session ('Daily export check.", self.log())
+
+    def test_what_i_type_in_a_session_that_schedules_is_still_recorded(self) -> None:
+        transcript = self.scheduling_session("Daily export check. This is not a new user message.")
+        typed = [
+            "ship the exporter",
+            "Daily export check.",
+            "why does it say 'Daily export check. This is not a new user message.' every day?",
+            "This is not a new user message, ha",
+        ]
+        for prompt in typed:
+            self.in_session(transcript, prompt)
+        self.assertEqual([entry["text"] for entry in self.said()], typed)
+
+    def test_a_transcript_that_is_not_there_hides_nothing_i_typed(self) -> None:
+        self.in_session(str(self.state_dir / "none.jsonl"), "ship the exporter")
+        self.assertEqual([entry["text"] for entry in self.said()], ["ship the exporter"])
+
     def newer_ledger(self) -> None:
         data = json.loads(ledger.STORE.ledger_file.read_text())
         data["version"] = ledger.LEDGER_FORMAT + 1
