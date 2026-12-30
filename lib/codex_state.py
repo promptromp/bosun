@@ -902,12 +902,24 @@ def known_names() -> dict[str, Any]:
     return read_object(names_path()) or {}
 
 
-def new_prompts(name: str, session_id: str, prompts: list[str]) -> list[str]:
-    """Which of <prompts> are new. Codex's report at the end of a turn lists every prompt of the session
-    so far, so this counts what it has seen, per session. Not knowing the session yet (the table was lost,
-    or it just started), only the last one can be taken for new."""
+def new_prompts(name: str, session_id: str, prompts: list[str]) -> tuple[list[str], str]:
+    """The prompts not seen in an earlier report, and the id of the newest one, for the next (remember).
+    <prompts>, the report's list, is what Codex still has in its history: a compaction drops the oldest once
+    they pass a limit, so counting them loses new ones. The session file keeps every prompt under an id of
+    its own, so the new ones are those after the last id seen; without it (counted_prompts), they are
+    counted."""
     entry = known_names().get(name)
-    seen = entry.get("prompts") if isinstance(entry, dict) and entry.get("id") == session_id else None
+    known = entry if isinstance(entry, dict) and entry.get("id") == session_id else {}
+    last = str(known.get("last") or "")
+    since = prompts_since(session_id, last) if last else None
+    if since is None:
+        return counted_prompts(known.get("prompts"), prompts), id_of_prompt(session_id, prompts)
+    return [one.text for one in since], since[-1].id if since else last
+
+
+def counted_prompts(seen: object, prompts: list[str]) -> list[str]:
+    """Which of <prompts> are new when <seen> were listed before. Not knowing the session yet (the table was
+    lost, or it just started), or with fewer listed now, only the last one can be taken for new."""
     if not isinstance(seen, int) or seen > len(prompts):
         seen = max(len(prompts) - 1, 0)
     return prompts[seen:]
@@ -930,6 +942,7 @@ class Spoken:
     text: str
     asked: bool = False  # Codex's question tool
     at: datetime | None = None
+    id: str = ""  # a message's own, "" for a call or a record without one
 
 
 def told(call: Mapping[str, Any]) -> Spoken | None:
@@ -953,7 +966,8 @@ def spoken(line: bytes) -> Spoken | None:
         if item.get("type") not in ("UserMessage", "AgentMessage"):
             return None
         text = "".join(str(part.get("text") or "") for part in item["content"])
-        return Spoken(item["type"] == "UserMessage", text, at=datetime.fromisoformat(entry["timestamp"]))
+        at = datetime.fromisoformat(entry["timestamp"])
+        return Spoken(item["type"] == "UserMessage", text, at=at, id=str(item.get("id") or ""))
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -961,6 +975,39 @@ def spoken(line: bytes) -> Spoken | None:
 def message_of(everything: Iterable[Spoken], text: str) -> Spoken | None:
     """My newest message in <everything>, newest first, that is <text> and nothing more."""
     return next((one for one in everything if one.mine and one.text.strip() == text), None)
+
+
+def my_prompts(session_id: str) -> Iterator[Spoken]:
+    """What I said in <session_id>, newest first, from its session file; nothing without one."""
+    rollout = rollout_of(session_id)
+    for line in reversed_lines(rollout) if rollout else ():
+        one = spoken(line) if b'"UserMessage"' in line else None
+        if one is not None and one.mine:
+            yield one
+
+
+def prompts_since(session_id: str, last: str) -> list[Spoken] | None:
+    """What I said in <session_id> after the prompt whose id is <last>, oldest first; None if its session file
+    does not have that prompt or cannot be read."""
+    since: list[Spoken] = []
+    try:
+        for one in my_prompts(session_id):
+            if one.id == last:
+                return since[::-1]
+            since.append(one)
+    except OSError:
+        pass
+    return None
+
+
+def id_of_prompt(session_id: str, prompts: list[str]) -> str:
+    """The id of the last of <prompts> in <session_id>'s file, "" if it is not there. Not simply the newest
+    there: one typed since the report is still to come."""
+    try:
+        found = message_of(my_prompts(session_id), prompts[-1].strip()) if prompts else None
+    except OSError:
+        return ""
+    return found.id if found else ""
 
 
 def since_mine(earlier: Iterable[Spoken]) -> list[Spoken]:
@@ -1012,15 +1059,16 @@ def write_names(names: Mapping[str, Any]) -> None:
     write_atomically(names_path(), json.dumps(names, indent=1))
 
 
-def remember(name: str, session_id: str, workdir: str, prompts: int) -> None:
-    """Record <name> as <session_id> with <prompts> seen, at a turn's end: under the table's lock, but never
-    failing for it: past TURN_END_LOCK_WAIT_SECONDS it writes without it, as before the lock, and says so
-    (the hook's log)."""
+def remember(name: str, session_id: str, workdir: str, prompts: int, last: str = "") -> None:
+    """Record <name> as <session_id> with <prompts> listed, the newest seen being <last>, at a turn's end:
+    under the table's lock, but never failing for it: past TURN_END_LOCK_WAIT_SECONDS it writes without it, as
+    before the lock, and says so (the hook's log)."""
     with names_locked(TURN_END_LOCK_WAIT_SECONDS) as locked:
         if not locked:
             print(f"warning: {NAMES_LOCK} stayed taken; {name} recorded without it", file=sys.stderr)
         names = known_names()
-        names[name] = {"id": session_id, "cwd": os.path.realpath(workdir), "prompts": prompts}
+        entry = {"id": session_id, "cwd": os.path.realpath(workdir), "prompts": prompts}
+        names[name] = entry | ({"last": last} if last else {})
         write_names(names)
 
 
@@ -1079,8 +1127,9 @@ def find_conversation(session_id: str) -> Found:
 
 def claim(name: str, _window: str, session_id: str, folder: str) -> None:
     """Record <session_id> as the conversation bosun knows by <name> in <folder>, for `bosun adopt`: with no
-    `prompts`, so that the first turn's report takes only its last prompt for new (new_prompts), never the
-    conversation's earlier ones as things just said. Its turn-end hook keeps the entry from then on."""
+    `prompts` or `last`, so that the first turn's report takes only its last prompt for new (new_prompts),
+    never the conversation's earlier ones as things just said. Its turn-end hook keeps the entry from then
+    on."""
     with names_locked(LOCK_WAIT_SECONDS) as locked:
         if not locked:
             raise busy()
@@ -1153,8 +1202,8 @@ def turn_report(conversation: str, payload: Mapping[str, Any]) -> TurnReport | s
         what = f" ({whose.what})" if whose.what else ""
         return f"ignored: {session_id or 'no id'} is one of Codex's helpers{what}, not {conversation}"
     prompts = [str(text) for text in payload.get("input-messages") or []]
-    new = tuple(new_prompts(conversation, session_id, prompts))
-    return TurnReport(session_id, str(payload.get("cwd") or ""), len(prompts), new)
+    new, last = new_prompts(conversation, session_id, prompts)
+    return TurnReport(session_id, str(payload.get("cwd") or ""), len(prompts), tuple(new), last)
 
 
 PROFILE = Profile(

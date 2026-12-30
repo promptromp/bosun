@@ -259,7 +259,7 @@ class CodexTest(CodexFiles):
         self.assertEqual(report, agent_files.TurnReport(SESSION_ID, "/work/api", 2, ("two",)))
         turn = codex_state.PROFILE.turn_end
         assert turn is not None
-        turn.remember("api-2", SESSION_ID, "/work/api", 2)
+        turn.remember("api-2", SESSION_ID, "/work/api", 2, "")
         self.assertEqual(
             codex_state.turn_report("api-2", {**payload, "input-messages": ["one", "two", "3"]}),
             agent_files.TurnReport(SESSION_ID, "/work/api", 3, ("3",)),
@@ -327,24 +327,24 @@ class CodexTest(CodexFiles):
         self.assertIsNone(codex_state.resolve(str(self.root), "api"))
         self.assertIsNone(codex_state.resolve(str(folder), "other"))
 
-    def test_each_report_lists_the_whole_session_so_only_the_rest_is_new(self) -> None:
+    def test_without_ids_only_what_a_report_lists_past_the_last_one_is_new(self) -> None:
         folder = str(self.root)
         new = codex_state.new_prompts
-        self.assertEqual(new("api", "t", ["one"]), ["one"])
+        self.assertEqual(new("api", "t", ["one"]), (["one"], ""))
         codex_state.remember("api", "t", folder, 1)
-        self.assertEqual(new("api", "t", ["one", "two"]), ["two"])
-        self.assertEqual(new("api", "t", ["one", "two", "three"]), ["two", "three"])
+        self.assertEqual(new("api", "t", ["one", "two"]), (["two"], ""))
+        self.assertEqual(new("api", "t", ["one", "two", "three"]), (["two", "three"], ""))
 
     def test_the_same_words_twice_are_two_prompts(self) -> None:
         codex_state.remember("api", "t", str(self.root), 1)
-        self.assertEqual(codex_state.new_prompts("api", "t", ["yes", "yes"]), ["yes"])
+        self.assertEqual(codex_state.new_prompts("api", "t", ["yes", "yes"]), (["yes"], ""))
 
     def test_without_a_count_only_the_last_prompt_can_be_new(self) -> None:
         prompts = ["one", "two", "three"]
-        self.assertEqual(codex_state.new_prompts("api", "t", prompts), ["three"])
+        self.assertEqual(codex_state.new_prompts("api", "t", prompts), (["three"], ""))
         codex_state.remember("api", "another-session", str(self.root), 2)
-        self.assertEqual(codex_state.new_prompts("api", "t", prompts), ["three"])
-        self.assertEqual(codex_state.new_prompts("api", "t", []), [])
+        self.assertEqual(codex_state.new_prompts("api", "t", prompts), (["three"], ""))
+        self.assertEqual(codex_state.new_prompts("api", "t", []), ([], ""))
 
     def test_a_name_whose_session_file_has_gone_is_not_resolved(self) -> None:
         folder = self.root / "repo"
@@ -817,7 +817,7 @@ class AdoptTest(CodexFiles):
         self.rollout(meta(cwd=str(self.work)))
         self.assertEqual(codex_state.resolve(str(self.work), "acme-api"), SESSION_ID)
         self.assertEqual(
-            codex_state.new_prompts("acme-api", SESSION_ID, ["old", "older", "ready?"]), ["ready?"]
+            codex_state.new_prompts("acme-api", SESSION_ID, ["old", "older", "ready?"]), (["ready?"], "")
         )
         self.assertFalse(codex_state.unclaim("acme-api", REVIEWER_ID))
         self.assertTrue(codex_state.unclaim("acme-api", SESSION_ID))

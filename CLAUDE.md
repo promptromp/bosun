@@ -934,8 +934,8 @@ for a checkout of your own, or a change made by hand:
   daemon) outlive it, adopted by launchd. `lib/orphans.py` finds them by exact command line and
   terminal; `launch`, `checkin --loop`, `relaunch_in_window` and `stop` stop them. Never kill
   processes by a pattern match: the tmux server's own command line contains the launch string.
-- Codex's report at the end of a turn fires for its hidden helpers too, and lists every prompt of the session
-  each time; Enter on its trust screen says yes. Facts like these only come from running the real thing:
+- Codex's report at the end of a turn fires for its hidden helpers too, and lists earlier turns' prompts
+  again, less those a compaction dropped; Enter on its trust screen says yes. Facts like these only come from running the real thing:
   `tests/sandbox.sh mac live codex`. The rest are in `docs/design/harnesses.md`.
 - Claude Code internals this relies on (not public APIs) are all in `lib/claude_state.py`: session
   records in `~/.claude/sessions/<pid>.json`, transcript `custom-title` entries, error replies

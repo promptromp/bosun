@@ -56,7 +56,7 @@ class Codex(World):
         self.records.append({"timestamp": ago(minutes), **record})
 
     def item(self, minutes: float, kind: str, text: str) -> None:
-        item = {"type": kind, "content": [{"type": "text", "text": text}]}
+        item = {"type": kind, "id": f"i-{len(self.records)}", "content": [{"type": "text", "text": text}]}
         self.event(minutes, type="event_msg", payload={"type": "item_completed", "item": item})
 
     def calls(self, minutes: float, tool: str, arguments: dict[str, Any]) -> None:
@@ -74,8 +74,12 @@ class Codex(World):
         self.item(minutes / 2, "AgentMessage", answer)
         self.report(prompt)
 
-    def report(self, prompt: str) -> None:
-        self.typed.append(prompt)
+    def compacts(self, keeps: int) -> None:
+        """Codex compacts its history, keeping my newest <keeps> prompts of those reported so far."""
+        self.typed = self.typed[-keeps:] if keeps else []
+
+    def report(self, *prompts: str) -> None:
+        self.typed += prompts
         folder = self.state / "codex" / "2026" / "12" / "30"
         folder.mkdir(parents=True, exist_ok=True)
         file = folder / f"rollout-2026-12-30T09-00-00-{CONVERSATION}.jsonl"
@@ -264,6 +268,66 @@ def test_codex_a_record_that_cannot_be_read_is_passed_over(codex: Codex) -> None
     codex.event(29, type="event_msg", payload="AgentMessage")
     codex.turn("approved")
     assert len(codex.notices()) == 1
+
+
+# ---- Codex: which prompts a report has new -----------------------------------------------------------
+
+
+def types(codex: Codex, *prompts: str) -> None:
+    """I type <prompts> in the turn that is running."""
+    for prompt in prompts:
+        codex.item(5, "UserMessage", prompt)
+
+
+def test_codex_a_prompt_typed_before_a_compaction_in_its_turn_is_recorded(codex: Codex) -> None:
+    for prompt in ("one", "two", "three"):
+        codex.turn(prompt)
+    types(codex, "merge it", "and the docs", "done")
+    codex.typed.append("merge it")
+    codex.compacts(
+        keeps=2
+    )  # the list is four long again at the turn's end: "merge it" is not past the last count
+    codex.report("and the docs", "done")
+    assert said_by_me(codex) == ["one", "two", "three", "merge it", "and the docs", "done"]
+
+
+def test_codex_a_list_a_compaction_made_shorter_loses_no_prompt(codex: Codex) -> None:
+    for prompt in ("one", "two", "three"):
+        codex.turn(prompt)
+    types(codex, "merge it", "and the docs")
+    codex.compacts(keeps=0)
+    codex.report("merge it", "and the docs")
+    assert said_by_me(codex)[3:] == ["merge it", "and the docs"]
+
+
+def test_codex_a_prompt_is_recorded_once_whichever_report_sees_it_first(codex: Codex) -> None:
+    codex.turn("one")
+    types(codex, "two", "two", "three")  # the same words twice, and one typed after the turn that reports
+    codex.report("two", "two")
+    codex.report("three")
+    codex.report()
+    assert said_by_me(codex) == ["one", "two", "two", "three"]
+
+
+def test_codex_the_first_report_leaves_a_prompt_typed_since_to_the_next(codex: Codex) -> None:
+    types(codex, "one", "two")
+    codex.report("one")
+    assert said_by_me(codex) == ["one"]
+    codex.report("two")
+    assert said_by_me(codex) == ["one", "two"]
+
+
+@pytest.mark.parametrize("lost", ["the id", "every id", "the file's records"])
+def test_codex_without_the_last_id_the_list_is_counted(codex: Codex, lost: str) -> None:
+    codex.turn("one")
+    if lost == "the file's records":
+        codex.records = codex.records[:1]
+    for record in codex.records:
+        item = record["payload"].get("item") or {}
+        if lost == "every id" or (lost == "the id" and item.get("content", [{}])[0].get("text") == "one"):
+            item.pop("id", None)
+    codex.report("two", "three")
+    assert said_by_me(codex) == ["one", "two", "three"]
 
 
 # ---- Codex: what it scheduled ------------------------------------------------------------------------
