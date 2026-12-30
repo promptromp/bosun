@@ -142,7 +142,9 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 waited for nothing, while proposals or decisions waited for you. It approved nothing: words typed in a repo window never
 do. The phone says so once, with how many still wait; answer them here or in the orchestrator's window. The notice goes
 once one of them is answered, or after a day. It needs [events](events.md) on, and works for Claude Code windows. Its
-card says "For your information" and has nothing to answer; a tap on its notification opens the Waiting list. (An app
+card says "For your information" and has nothing to answer; a tap on its notification opens the Waiting list. It never
+stands in the way of a request you can answer: Siri and the Lock Screen card go to the newest of those, and to the
+notice only when there is none. In History it reads "no longer needed". (An app
 from before this shows the card as "Needs you at the Mac", though there is nothing to do there.)
 
 **The orchestrator's proposals.** Some proposals you can approve from the phone: a task to accept, a plan on a task

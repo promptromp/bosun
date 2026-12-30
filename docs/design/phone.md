@@ -150,7 +150,7 @@ Apple's guidance is to end a Live Activity when its task ends: an idle card is t
 Lock Screen card while the app is closed, since a live card can be updated from the background and a new one cannot
 be started there.
 
-The card shows the newest request still waiting. Answered stays answered while its request waits, and for a minute
+The card shows the newest request still waiting (past a [notice](#notices)). Answered stays answered while its request waits, and for a minute
 after (below): every way of answering records the answer before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
 After an answer, with more waiting, the card offers Next.
 
@@ -442,7 +442,18 @@ proposal, because the notification and the Lock Screen card have only the id.
   card has its buttons, and a quiet rail, not the amber one. Snooze and Dismiss are there as on any card. It still
   counts under "Needs you", since the items it speaks of do need you.
 - **Its page** says there is nothing to answer on it and where the items are. The Lock Screen card says "For your
-  information", and Siri, asked to approve or answer while it is the latest, that it is only a notice.
+  information", and Siri, asked to approve or answer while it is all that waits, that it is only a notice.
+- **It hides no request you can answer** (task:2026-12-30/rnkgy5). It is sent while items wait, so it was always the
+  newest request: Siri refused to approve, the card left the request it showed, and Approve on a card drawn before it
+  was refused as overtaken. Now one rule, `NewestRequest.pick`, says which request is the newest for Siri (reading,
+  approving, answering, a message), a new card, a card brought up to date, its Next and its buttons: when the newest is
+  a notice, the newest that takes an answer from the phone, and the notice only when none does. That passes over a
+  request only the Mac answers too, which without a notice still comes first when it is the newest. A notice that
+  arrives while such a request waits leaves the card with it, and its notification alerts as before.
+- **Closed, it reads "no longer needed" in History** (`Notice.outcome`, task:2026-12-30/09rm3v), not "closed on
+  <Mac>": bosun closes it once an item it counts is answered, on the phone as often as at the Mac, and the phone
+  isn't told which. The Lock Screen card never says "Already handled at the Mac" of a notice: only a button's press
+  or a late answer brings that line, and a notice has neither. It moves on to the next request instead.
 - **A tap on its notification opens the Waiting list** (`Notice.opensWaiting`), whichever tab, page or Settings the app
   was left on; a command not sent yet closes. A sheet with something unfinished of yours (words, a voice answer, a
   schedule being edited) stays, with the list behind it, since closing it would lose that. Clearing the notification opens

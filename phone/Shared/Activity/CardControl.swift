@@ -135,15 +135,17 @@ enum CardControl {
   }
 
   /// Shows `ask` on the live card: ok, same (it already shows this ask), older (it shows a
-  /// newer one) or none. Answered, if this phone answered it.
+  /// newer one), notice (`ask` is a notice and another waits for an answer: the card is only brought up to date) or
+  /// none. Answered, if this phone answered it.
   /// `inApp`: the app's own process, which records what it sees of the card (the NSE cannot see it) and,
   /// in card mode, claims the request's one alert (`CardClaims`): the card alerts only if it wins the
   /// claim, and never for a request that has left Waiting (which is not shown either).
   static func show(_ ask: Ask, by: String, inApp: Bool = false) async -> String {
-    await CardGate.shared.run {
+    let known = ask.isNotice ? await knownAsks(fetch: 0) : []
+    return await CardGate.shared.run {
       guard let card = inApp ? observeLive() : live() else { return "none" }
       let current = state(card)
-      let decision = current.decide(ask)
+      let decision = current.decide(ask, known: known)
       let waiting = !WaitingSet.isGone(askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt)
       guard waiting else { return "gone" }
       // A snoozed request stays off the card (`staleness` ignores snoozes: it can still be answered).
@@ -153,7 +155,7 @@ enum CardControl {
         && CardMode.cardShouldClaim(
           variant: ask.variant, switches: CardSwitchStore.load(),
           card: CardClaimFacts(
-            cardLive: true, willShow: decision != .older, stillWaiting: waiting,
+            cardLive: true, willShow: decision == .show || decision == .same, stillWaiting: waiting,
             askAnswered: answeredMap()[ask.askId] != nil,
             sameAsAnsweredCard: decision == .same && current.state == .answered,
             late: Lateness.isLate(sentAt: ask.sentAt, now: Date())))
@@ -168,6 +170,10 @@ enum CardControl {
         await set(card, current.restamped(by: by, at: Date()), alert: true)
         let marked = markAlerted(ask, claim: claim, card: card.id)
         return "same+alert \(claimed) \(marked) alertedAgeMs=\(ageMs(ask))"
+      }
+      if decision == .notice {
+        let next = CardPlan.next(current, known: known, answered: answeredMap(), by: by, at: Date())
+        if let next { await set(card, next) }
       }
       guard decision == .show else { return "\(decision.rawValue) \(claimed)" }
       var next = CardState.waiting(ask, by: by, at: Date())

@@ -24,4 +24,15 @@ enum Notice {
   /// Whether a response to a notification opens the Waiting list: a tap on a notice's (`opened`), never its being
   /// cleared. Another request's tap opens the app where it was left.
   static func opensWaiting(askId: String, opened: Bool) -> Bool { opened && isNotice(askId) }
+
+  /// How a closed notice reads in History, nil for any other request or outcome. bosun closes a notice once an item it
+  /// counts is answered, on the phone or at the Mac, so "closed on <Mac>" would be wrong as often as right; and one
+  /// this phone saw no end of (`.ended`) had nothing to answer here.
+  static func outcome(_ askId: String, _ outcome: Outcome) -> String? {
+    guard isNotice(askId) else { return nil }
+    switch outcome {
+    case .closedOnMac, .ended: return "no longer needed"
+    case .answered, .dismissed, .expired: return nil
+    }
+  }
 }

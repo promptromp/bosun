@@ -23,6 +23,11 @@ extension PhoneModel {
     return DemoLaunch.stress ? DemoData.stressed(asks) : asks
   }
 
+  /// The demo's History as the launch arguments shape it.
+  static func demoHistory(now: Date) -> [HistoryEntry] {
+    (DemoLaunch.notice ? [DemoData.closedNotice(now: now)] : []) + DemoData.history(now: now)
+  }
+
   /// The demo's Macs as the launch arguments shape them.
   static func demoMacs(now: Date) -> [MacRecord] {
     var demoMacs = DemoLaunch.empty ? [] : DemoData.macs(now: now)

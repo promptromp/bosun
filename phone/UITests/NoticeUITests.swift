@@ -42,6 +42,19 @@ final class NoticeUITests: XCTestCase {
     }
   }
 
+  /// In History a closed notice was needed no longer; it was not closed "on" a Mac, which other requests still say.
+  func testClosedItReadsNoLongerNeededInHistory() {
+    let app = launch(["-bosunTab", "history"])
+    let closed = "notice:acme-web:9d0c1f7a52e846b3"
+    let pill = app.descendants(matching: .any)["pill-\(closed)"].firstMatch
+    XCTAssertTrue(pill.waitForExistence(timeout: 10))
+    XCTAssertEqual(pill.label, "no longer needed")
+    XCTAssertEqual(app.descendants(matching: .any)["pill-ask-demo-h3"].firstMatch.label, "closed on Home")
+    app.descendants(matching: .any)["history-\(closed)"].firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Request"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["no longer needed"].firstMatch.waitForExistence(timeout: 5))
+  }
+
   // MARK: Its notification
 
   /// Launches with `ask`'s notification armed and a page left open on Waiting, then the app on History.
