@@ -29,7 +29,10 @@ A conversation is antigravity-cli/conversations/<id>.db (written at its first pr
 presence/<id>.lock held open (flock) while open and left behind, empty, after, brain/<id>/scratch (the folder
 agy makes for every conversation, for the model's own files), and a row in
 antigravity-cli/conversation_summaries.db (1.5.30's schema, tests/fixtures/agy/), whose workspace is the
-folder the stand-in started in; a subagent's row names its parent, its depth and its agent.
+folder the stand-in started in; a subagent's row names its parent, its depth and its agent. Its
+brain/<id>/.system_generated/logs/transcript_full.jsonl has a USER_INPUT for each prompt, written before the
+hooks run, and a PLANNER_RESPONSE for each answer, as 1.6.6's has (docs/design/antigravity.md, "What I typed";
+whether agy writes the prompt before its hooks was not seen).
 
 It runs the hooks of the installed plugins (config/plugins/*/hooks.json) as agy does: each handler through
 `sh -c` in the plugin's folder, with this process's environment and the payload on stdin. SessionStart at a
@@ -78,6 +81,7 @@ import time
 import tty
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -346,6 +350,17 @@ class Conversation:
         if self.db is not None:
             self.db.execute("insert into steps (kind, text) values (?, ?)", (kind, text))
             self.db.commit()
+
+    @property
+    def transcript(self) -> Path:
+        return CLI / "brain" / self.id / ".system_generated" / "logs" / "transcript_full.jsonl"
+
+    def transcribe(self, kind: str, source: str, content: str) -> None:
+        self.transcript.parent.mkdir(parents=True, exist_ok=True)
+        created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        step = {"step_index": self.steps(), "source": source, "type": kind, "status": "DONE"}
+        with self.transcript.open("a") as file:
+            file.write(json.dumps({**step, "created_at": created, "content": content}) + "\n")
 
     def steps(self) -> int:
         if self.db is None:
@@ -668,7 +683,7 @@ class Session:
             "hookEventName": event,
             "lastUserInput": self.last_input,
             "modelName": MODEL,
-            "transcriptPath": str(folder / ".system_generated" / "logs" / "transcript_full.jsonl"),
+            "transcriptPath": str(self.conversation.transcript),
             "workspacePaths": [] if event == "SessionStart" else [self.cwd],
             **fields,
         }
@@ -703,12 +718,15 @@ class Session:
         self.screen.history += [self.screen.rule(width), f"\x1b[1m\x1b[34m> {first}\x1b[0m"]
         self.screen.history += [*(f"  {line}" for line in rest), ""]
         self.conversation.record("user", text)
+        request = f"<USER_REQUEST>\n{text}\n</USER_REQUEST>"
+        self.conversation.transcribe("USER_INPUT", "USER_EXPLICIT", request)
 
     def reply(self, text: str) -> None:
         assert self.conversation is not None
         width = shutil.get_terminal_size((DEFAULT_COLUMNS, DEFAULT_ROWS)).columns
         self.screen.history.append(f"  {clip(text, width - 3)}")
         self.conversation.record("reply", text)
+        self.conversation.transcribe("PLANNER_RESPONSE", "MODEL", text)
 
     def begin(self, text: str) -> None:
         """The first prompt of a conversation that has none yet, or the next one of one that has."""
