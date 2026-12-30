@@ -44,7 +44,7 @@ import phone_proposals
 import prompt_bridge
 import signals
 from agent_files import GivenPrompt, PromptReader, SaidBefore
-from phone_report import NoticeFacts
+from phone_report import NoticeFacts, aware
 
 
 NOTICES_FILE = "phone-notices.json"
@@ -115,15 +115,17 @@ def changed_since(items: Sequence[Mapping[str, Any]], window: str, at: datetime)
     may have held it, or waited for me with it."""
     return any(
         window in ((item.get("delegation") or {}).get("window"), (item.get("fields") or {}).get("window"))
-        and any(utc(entry["at"]) >= at for entry in item.get("history") or [])
+        and any(changed_at(entry) >= at for entry in item.get("history") or [])
         for item in items
     )
 
 
-def utc(at: str | datetime) -> datetime:
-    """<at> with its time zone, UTC when it names none."""
-    moment = datetime.fromisoformat(at) if isinstance(at, str) else at
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+def changed_at(entry: Mapping[str, Any]) -> datetime:
+    """When a history entry was made; now for one that does not say, so that it counts as a change since."""
+    try:
+        return aware(datetime.fromisoformat(str(entry.get("at"))))
+    except ValueError:
+        return datetime.now(UTC)
 
 
 def own_wait(
@@ -146,8 +148,8 @@ def put_to_me(items: Sequence[Mapping[str, Any]]) -> tuple[tuple[str, datetime],
     """Each proposal and decision that waits on my phone: its item and since when, as its cards are made."""
     proposals, asked = phone_proposals.proposal_facts(items), phone_decisions.decision_facts(items)
     return (
-        *((proposal.item_id, utc(proposal.proposed_at)) for proposal in proposals),
-        *((decision.item_id, utc(decision.opened_at)) for decision in asked),
+        *((proposal.item_id, aware(proposal.proposed_at)) for proposal in proposals),
+        *((decision.item_id, aware(decision.opened_at)) for decision in asked),
     )
 
 
@@ -189,7 +191,7 @@ def keep(state_dir: Path, notice: Mapping[str, Any], now: datetime) -> bool:
 
 def as_typed(typed: Typed, said: SaidBefore | None) -> Typed:
     """<typed> at the time the session's own record gives it, when it gives one."""
-    return typed if said is None or said.at is None else replace(typed, at=said.at)
+    return typed if said is None or said.at is None else replace(typed, at=aware(said.at))
 
 
 def no_notice(why: str) -> str:

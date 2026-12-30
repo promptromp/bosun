@@ -9104,6 +9104,18 @@ mx_tmux send-keys -t "=mix:=mix-cx" "say sidebar-closed" Enter
 mx_closed() { mx_codex_said "say sidebar-closed" && ! mx_tmux capture-pane -p -t "=mix:=mix-cx" | grep -qF "│"; }
 check "... which, closed by hand, leaves its box alone on the screen again" wait_for 30 mx_closed
 check "... and the window idle" wait_for 30 mx_reads mix-cx codex:idle
+# What a prompt answers is read from the session file Codex keeps (codex_state.said_before).
+mx_tmux send-keys -t "=mix:=mix-cx" "Approved all" Enter
+check "an approval typed in the Codex window is a turn" wait_for 30 mx_codex_said "Approved all"
+check "... and the window is idle again" wait_for 30 mx_reads mix-cx codex:idle
+mx_typed() { # <prompt>
+  jq -nc --arg p "$1" --arg s "$mx_cx_session" '{prompt: $p, session_id: $s}' |
+    "${MX[@]}" BOSUN_HOOK_SYNC=1 BOSUN_EVENTS_ENABLED=1 "$BOSUN" hook user-prompt --harness codex --window mix-cx
+}
+mx_typed "Approved all"
+check "... weighed for the wrong-window notice by what the window had said before it" grep -hqE "user-said in mix-cx .*(in the wrong window: nothing waits|a notice for the phone)" "$BOSUN_LOG_DIR"/hook-*.log
+mx_typed "approved both"
+check "... and one its session file does not have gets none" grep -hqE "user-said in mix-cx .*the window's last reply is not known" "$BOSUN_LOG_DIR"/hook-*.log
 check "send delivers to the agy window" mx send --no-item mix-ag "$(mx_which mix-ag)"
 check "... which gets it, and runs it" wait_for 30 grep -qF "PreToolUse command -v bosun >$WORK/mix/which-bosun-mix-ag:" "$BOSUN_LOG_DIR/agy-mix-ag.log"
 mx_safe=0

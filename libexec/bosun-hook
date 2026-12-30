@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: bosun hook user-prompt --window <window>
+# Usage: bosun hook user-prompt [--harness <agent>] --window <window>
 #        bosun hook turn-end --harness <agent> --window <window> --conversation <name> <json>
 #        bosun hook codex-turn-end --window <window> --conversation <name> <json>
 #        bosun hook compact-context (--window <window> | --orchestrator)
@@ -73,7 +73,8 @@
 # `bosun ledger compact-context`. It never fails the session start: on any error it adds nothing.
 #
 # user-prompt:
-# The UserPromptSubmit hook of repo sessions (Claude Code passes the hook's JSON on stdin).
+# The UserPromptSubmit hook of repo sessions (Claude Code passes the hook's JSON on stdin; --harness names
+# another agent whose window it is).
 # `bosun launch` installs it, only with BOSUN_EVENTS_ENABLED=1, through the session's
 # --settings; it does nothing once that is 0 again. It records each prompt you type in the window
 # (also from your phone) as a user-said ledger entry on the item(s) the window holds, so the

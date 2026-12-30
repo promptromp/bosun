@@ -21,6 +21,7 @@ import agy_said
 import codex_state
 import hook
 import ledger
+import misplaced_approval
 from agent_state import AGENTS
 from test_misplaced_approval import DONE, WINDOW, World, held_back
 
@@ -341,6 +342,21 @@ def test_agy_the_record_of_the_prompt_is_waited_for(agy: Agy, monkeypatch: pytes
     with mock.patch("agy_said.time.sleep", side_effect=written) as sleep:
         agy.hook("approved")
     assert len(agy.notices()) == 1 and sleep.call_count == 1
+
+
+def test_a_time_without_a_zone_is_utc(agy: Agy) -> None:
+    put(agy, 60)
+    agy.prompt("approved", 0)
+    agy.records[-1]["created_at"] = agy.records[-1]["created_at"].removesuffix("Z")
+    agy.hook("approved")
+    assert len(agy.notices()) == 1 and "ERROR" not in agy.log()
+
+
+def test_a_change_that_does_not_say_when_counts_as_one_since() -> None:
+    item = {"delegation": {"window": WINDOW}, "history": [{"at": ago(60)}]}
+    assert not misplaced_approval.changed_since([item], WINDOW, NOW)
+    for entry in ({}, {"at": "soon"}):
+        assert misplaced_approval.changed_since([{**item, "history": [entry]}], WINDOW, NOW)
 
 
 # ---- agy: what it scheduled --------------------------------------------------------------------------
