@@ -97,6 +97,9 @@ Seen in Codex 0.180.0 (two windows' session files, 2026-12-30; said_before): a m
 item_completed with a UserMessage, one of its own with an AgentMessage, and it also asks and tells through the
 tools request_user_input_async and send_message_to_user_async while its turn goes on. A scheduled heartbeat is
 a message wrapped in <heartbeat> (its source, not seen live), which who_said skips as it does every tag.
+Seen in the same files (new_prompts): a compaction keeps my newest prompts up to a limit, the oldest of them
+cut short, and drops the rest from the turn-end report's list; the session file keeps each whole, under its
+own id.
 """
 
 from __future__ import annotations

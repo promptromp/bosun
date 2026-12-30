@@ -9112,6 +9112,9 @@ mx_typed() { # <prompt>
   jq -nc --arg p "$1" --arg s "$mx_cx_session" '{prompt: $p, session_id: $s}' |
     "${MX[@]}" BOSUN_HOOK_SYNC=1 BOSUN_EVENTS_ENABLED=1 "$BOSUN" hook user-prompt --harness codex --window mix-cx
 }
+mx_newest() { jq -r 'select(.payload.item.type? == "UserMessage") | .payload.item.id' "$WORK"/mix/codex-home/sessions/*/*/*/rollout-*-"$mx_cx_session".jsonl | tail -1; }
+mx_remembers() { [ -n "$(mx_newest)" ] && [ "$(jq -r '."mix-cx".last' "$BOSUN_STATE_DIR/codex-sessions.json")" = "$(mx_newest)" ]; }
+check "... and bosun remembers it as the newest prompt it has seen, by the id in the session file" wait_for 30 mx_remembers
 mx_typed "Approved all"
 check "... weighed for the wrong-window notice by what the window had said before it" grep -hqE "user-said in mix-cx .*(in the wrong window: nothing waits|a notice for the phone)" "$BOSUN_LOG_DIR"/hook-*.log
 mx_typed "approved both"
