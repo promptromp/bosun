@@ -43,9 +43,8 @@ final class NoticeUITests: XCTestCase {
 
   // MARK: Its notification
 
-  /// Launches with `ask`'s notification armed, leaves a page open on Waiting and the app on History, then taps the
-  /// notification in Notification Center.
-  private func tapNotification(of ask: String, title: String) -> XCUIApplication {
+  /// Launches with `ask`'s notification armed and a page left open on Waiting, then the app on History.
+  private func leftOnHistory(with ask: String) -> XCUIApplication {
     let app = launch(["-bosunTab", "waiting", "-bosunDemoAlert", ask])
     let other = app.staticTexts["title-ask-demo-approve"]
     XCTAssertTrue(other.waitForExistence(timeout: 10))
@@ -53,6 +52,11 @@ final class NoticeUITests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Request"].waitForExistence(timeout: 5))
     app.tab(.history).tap()
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+    return app
+  }
+
+  /// Leaves the app and taps its notification in Notification Center.
+  private func tapNotification(_ title: String, of app: XCUIApplication) {
     XCUIDevice.shared.press(.home)
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 10))
@@ -66,18 +70,28 @@ final class NoticeUITests: XCTestCase {
     XCTAssertTrue(alert.waitForExistence(timeout: 15), "the notification")
     alert.tap()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-    return app
   }
 
   func testItsNotificationOpensTheWaitingList() {
-    let app = tapNotification(of: notice, title: "Approval in the wrong window")
+    let app = leftOnHistory(with: notice)
+    tapNotification("Approval in the wrong window", of: app)
     let list = app.navigationBars["Waiting"]
     XCTAssertTrue(list.waitForExistence(timeout: 10), "the list, not the page left open")
     XCTAssertTrue(app.staticTexts["title-\(notice)"].waitForExistence(timeout: 5))
   }
 
+  func testItsNotificationClosesSettings() {
+    let app = launch(["-bosunTab", "settings", "-bosunDemoAlert", notice])
+    let settings = app.navigationBars["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 10))
+    tapNotification("Approval in the wrong window", of: app)
+    XCTAssertTrue(settings.waitForNonExistence(timeout: 10), "Settings closed")
+    XCTAssertTrue(app.staticTexts["title-\(notice)"].isHittable, "the list in front")
+  }
+
   func testAnotherRequestsNotificationLeavesTheTab() {
-    let app = tapNotification(of: "ask-demo-choice-plain", title: "Which environment")
+    let app = leftOnHistory(with: "ask-demo-choice-plain")
+    tapNotification("Which environment", of: app)
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5), "as before")
     XCTAssertFalse(app.navigationBars["Waiting"].exists)
   }

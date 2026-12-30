@@ -7,8 +7,6 @@ final class NoticePicturesUITests: XCTestCase {
 
   override func setUp() { continueAfterFailure = false }
 
-  override func tearDown() { XCUIDevice.shared.appearance = .light }
-
   private func launch(_ extra: [String]) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["-bosunDemo", "-bosunDemoNotice"] + extra
@@ -29,16 +27,17 @@ final class NoticePicturesUITests: XCTestCase {
     try? screenshot.pngRepresentation.write(to: file)
   }
 
+  /// `shade` is the app's own Appearance: the iOS 27.0 Simulator stays light when the device is set to dark.
   private func shots(_ shade: String) {
-    var app = launch(["-bosunTab", "waiting"])
+    var app = launch(["-bosunAppearance", shade, "-bosunTab", "waiting"])
     XCTAssertTrue(app.staticTexts["title-\(notice)"].waitForExistence(timeout: 10))
     shot("notice-waiting-\(shade)")
     app.terminate()
-    app = launch(["-bosunTab", "waiting", "-bosunOpen", notice])
+    app = launch(["-bosunAppearance", shade, "-bosunTab", "waiting", "-bosunOpen", notice])
     XCTAssertTrue(app.navigationBars["Request"].waitForExistence(timeout: 10))
     shot("notice-page-\(shade)")
     app.terminate()
-    app = launch(["-bosunTab", "diagnostics", "-bosunDiagnosticsPage", "Card"])
+    app = launch(["-bosunAppearance", shade, "-bosunTab", "diagnostics", "-bosunDiagnosticsPage", "Card"])
     let preview = app.staticTexts["Notice"].firstMatch
     XCTAssertTrue(preview.waitForExistence(timeout: 10))
     for _ in 0..<8 { app.swipeUp() }
@@ -47,8 +46,5 @@ final class NoticePicturesUITests: XCTestCase {
 
   func testPicturesLight() { shots("light") }
 
-  func testPicturesDark() {
-    XCUIDevice.shared.appearance = .dark
-    shots("dark")
-  }
+  func testPicturesDark() { shots("dark") }
 }
