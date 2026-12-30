@@ -1,6 +1,6 @@
 // The appearance a test launches the app in, and the check that a picture was taken in it. The app is told
 // (`-bosunAppearance`), not the phone: iOS 27's Simulator takes `XCUIDevice.shared.appearance`, reports it back and
-// stays light, so that "dark" pictures equalled their light ones for a month (task:2026-12-30/bfy39w).
+// stays light, so that the iPhone's "dark" pictures equalled their light ones (task:2026-12-30/bfy39w).
 import XCTest
 
 enum Shade: String {

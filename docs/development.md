@@ -1216,7 +1216,8 @@ gallery from `phone/build.sh gallery` was sent to the owner; it does not wait fo
 - `gallery` takes the pictures (the iPhone SE at both sizes, light and dark; the iPad full screen and in its narrow
   column; the clock at 9:41) and `tools/phone_gallery.py` makes them one page, the pictures inside it, at
   `phone/.build/gallery/<UTC time>/gallery.html`. Send that file to the owner (a Claude Code window: its send-file
-  tool) and say in the pull request that it was sent.
+  tool) and say in the pull request that it was sent. It exits 1, after making the page, when a picture failed: each is
+  checked to be as light or dark as it says.
 - A new screen goes in `LayoutScreens.all`, and a new pill, badge or button label uses the shared components in
   `phone/Phone/Sources/Layout/` (`Pill`, `CountBadge`, `PillBeside`, `oneLineControl`), which the checks measure.
   Any other text is measured once marked: `.layoutAudit(id, .title, text:font:)`.
