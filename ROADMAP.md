@@ -294,9 +294,10 @@ again by itself. Open: `agy`, whose records we have not seen such an error in.
 
 **Done (2026-12-30): an approval typed in the wrong window is said on the phone.** "Approved all" in a repo window that
 waits for nothing approves nothing, and nine items once waited on unnoticed. The prompt hook now has the phone say so
-once, with how many wait (`lib/misplaced_approval.py`, [docs/design/phone-relay.md](docs/design/phone-relay.md)). In
-the iPhone app it has a card of its own, "For your information", with nothing to answer, and its notification opens the
-Waiting list ([docs/design/phone.md](docs/design/phone.md#notices)); both come with the next TestFlight build.
+once, with how many wait (`lib/misplaced_approval.py`, [docs/design/phone-relay.md](docs/design/phone-relay.md)), in
+Claude Code, Codex and `agy` windows. In the iPhone app it has a card of its own, "For your information", with nothing
+to answer, and its notification opens the Waiting list ([docs/design/phone.md](docs/design/phone.md#notices)); both
+come with the next TestFlight build.
 
 **Done (2026-12-29): an approved step that needs the Mac unlocked goes at the unlock.** A TestFlight upload approved
 from the phone waited 16 hours, because nothing told the orchestrator that the Mac was unlocked
@@ -306,8 +307,9 @@ context` says since when it waits, and the phone says once to unlock the Mac (`l
 [docs/design/events.md](docs/design/events.md#the-mac-is-unlocked)).
 
 **Done (2026-12-30): a session's own scheduled prompt is not taken for my words.** The prompt hook skips a prompt whose
-whole text is that of one of the session's scheduling calls (`claude_state.scheduled_prompts`,
-[docs/design/events.md](docs/design/events.md#shape)).
+whole text is that of one of the session's scheduling calls (`claude_state.scheduled_prompts`, and `lib/agy_said.py`
+for `agy`; [docs/design/events.md](docs/design/events.md#shape)). Open: Codex, once a scheduled prompt has been seen in
+a window's session file.
 
 **Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
 window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the

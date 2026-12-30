@@ -255,13 +255,13 @@ class PhoneFacts:
     notices: tuple[NoticeFacts, ...] = ()
 
 
-def _aware(moment: datetime) -> datetime:
+def aware(moment: datetime) -> datetime:
     """Every datetime is meant to be tz-aware (they are compared); a naive one is taken as UTC."""
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _time(moment: datetime) -> str:
-    return _aware(moment).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return aware(moment).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -429,7 +429,7 @@ def _held(facts: PhoneFacts, since: datetime, category: str) -> bool:
         return False
     if category == AT_MAC_CATEGORY:
         return True
-    return (_aware(facts.now) - _aware(since)).total_seconds() < HOLD_WAIT_SECONDS
+    return (aware(facts.now) - aware(since)).total_seconds() < HOLD_WAIT_SECONDS
 
 
 def _hold(facts: PhoneFacts, since: datetime, category: str) -> dict[str, Any]:
@@ -452,7 +452,7 @@ def window_ask_id(window: WindowFacts, ask: Ask) -> str:
 
 
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
-    since = _aware(window.status_since or ask.started or facts.now)
+    since = aware(window.status_since or ask.started or facts.now)
     entry: dict[str, Any] = {
         "id": window_ask_id(window, ask),
         "window": window.name,
@@ -484,7 +484,7 @@ def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, di
 def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dict[str, Any]]:
     """A proposal as an ask the phone shows at the Mac whatever its build: a kind it may not know, which it
     reads as a dialog, and the dialog's category (docs/design/phone-relay.md, "Proposals on the phone")."""
-    since = _aware(proposal.proposed_at)
+    since = aware(proposal.proposed_at)
     action = proposal.action[:PROPOSAL_TEXT_MAX]
     entry: dict[str, Any] = {
         "id": proposal_ask_id(proposal),
@@ -525,7 +525,7 @@ def proposal_ask_id(proposal: ProposalFacts) -> str:
     one for another text, since a task's acceptance has no spec and Approve on the phone answers the
     text it showed."""
     version = (
-        _time(_aware(proposal.proposed_at)),
+        _time(aware(proposal.proposed_at)),
         proposal.spec_hash or "",
         proposal.failed_at or "",
         proposal.action,
@@ -541,7 +541,7 @@ def decision_ask_id(decision: DecisionFacts) -> str:
 def _decision(facts: PhoneFacts, decision: DecisionFacts) -> tuple[datetime, dict[str, Any]]:
     """A decision as a choice the phone answers with one of its options, or my own words
     (docs/design/phone-relay.md, "Decisions on the phone")."""
-    since = _aware(decision.opened_at)
+    since = aware(decision.opened_at)
     category = DECISION_CATEGORY if decision.recommended is None else DECISION_RECOMMENDED_CATEGORY
     about = decision.parent_title or decision.parent
     body = decision.details or (f"For: {about}" if about else "")
@@ -568,7 +568,7 @@ def _decision(facts: PhoneFacts, decision: DecisionFacts) -> tuple[datetime, dic
 def _unlock(facts: PhoneFacts, unlock: UnlockFacts) -> tuple[datetime, dict[str, Any]]:
     """An approved step that needs the Mac unlocked, as an ask only the Mac can answer, once per approval:
     listed until the Mac is unlocked, so that its one notification goes once the Mac is left alone."""
-    since = _aware(unlock.approved_at)
+    since = aware(unlock.approved_at)
     entry: dict[str, Any] = {
         "id": unlock_id(unlock.item_id, _time(since)),
         "window": facts.window or "orchestrator",
@@ -591,7 +591,7 @@ def _unlock(facts: PhoneFacts, unlock: UnlockFacts) -> tuple[datetime, dict[str,
 def _notice(facts: PhoneFacts, notice: NoticeFacts) -> tuple[datetime, dict[str, Any]]:
     """An approval that landed in the wrong window, said once and at once: never held for the Mac being in
     use, since I have just typed there, thinking that I approved."""
-    since = _aware(notice.at)
+    since = aware(notice.at)
     many = f"{notice.count} items still wait: answer them"
     waits = f"{'1 item still waits: answer it' if notice.count == 1 else many} here or in the orchestrator."
     entry: dict[str, Any] = {

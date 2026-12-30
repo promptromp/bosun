@@ -272,8 +272,9 @@ class PreInvocationTest(HookCase):
         self.answer("PreInvocation", body, BOSUN_EVENTS_ENABLED="1")  # the turn's next model call
         self.assertEqual(len(self.recorded), 1)
         argv, _env = self.recorded[0]
-        self.assertEqual(argv[:3], ["user-prompt", "--window", "repo"])
-        self.assertEqual(json.loads(argv[3]), {"prompt": body["lastUserInput"], "session_id": CONVERSATION})
+        self.assertEqual(argv[:-1], ["user-prompt", "--harness", "agy", "--window", "repo"])
+        said = {"prompt": body["lastUserInput"], "session_id": CONVERSATION}
+        self.assertEqual(json.loads(argv[-1]), {**said, "transcript_path": body.get("transcriptPath", "")})
         self.answer(
             "PreInvocation", payload("pre-invocation", lastUserInput="more"), BOSUN_EVENTS_ENABLED="1"
         )

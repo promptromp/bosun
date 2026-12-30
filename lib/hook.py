@@ -2,7 +2,7 @@
 """Claude Code hooks for repo sessions (design: docs/design/events.md), and what an agent runs when a
 turn ends (design: docs/design/harnesses.md).
 
-Usage: hook.py user-prompt --window <window>    (the hook's JSON on stdin)
+Usage: hook.py user-prompt [--harness <agent>] --window <window>    (the hook's JSON on stdin; Claude Code's)
        hook.py turn-end --harness <agent> --window <window> --conversation <name> <json>
        hook.py codex-turn-end --window <window> --conversation <name> <json>
        hook.py agent --harness <agent> --event <event>    (the hook's JSON on stdin)
@@ -23,8 +23,8 @@ item(s) the window holds (lib/activity.py), so the orchestrator never asks me ag
 there. A message I sent from the phone through the relay (on events' phone list) is recorded too, with
 `via: "phone"`; it is mine, but never a quote of my words (approvals.is_genuine). Prompts bosun pasted
 (`bosun send`), slash commands and messages Claude Code injects (peer sessions, background tasks) are not
-mine and are skipped, and so is a prompt the session scheduled for itself (CronCreate, ScheduleWakeup), told
-by its whole text being that of the call that scheduled it.
+mine and are skipped, and so is a prompt the session scheduled for itself (CronCreate, ScheduleWakeup; agy's
+schedule), told by its whole text being that of the call that scheduled it (each agent's PromptReader).
 
 A short approval I type in a window that waits for none ("Approved all", meant for the orchestrator) approves
 nothing; the phone then says so once (lib/misplaced_approval.py).
@@ -59,7 +59,7 @@ import events
 import ledger
 import misplaced_approval
 import update_gate
-from agent_files import AgentHooks, TurnEnd, TurnReport
+from agent_files import AgentHooks, PromptReader, TurnEnd, TurnReport
 from agent_state import AGENTS
 
 
@@ -88,18 +88,20 @@ def log(env: Mapping[str, str], message: str) -> None:
         handle.write(line)
 
 
-def scheduled_by_session(text: str, payload: Mapping[str, Any]) -> bool:
-    """Whether <text> is a prompt the session scheduled for itself (Claude Code, whose hook names the
-    session's transcript): the whole text of one of its scheduling calls. Never by its wording, which I may
-    type or quote."""
+def scheduled_by_session(text: str, payload: Mapping[str, Any], reader: PromptReader | None) -> bool:
+    """Whether <text> is a prompt the session scheduled for itself (an agent whose hook names the session's
+    transcript): the whole text of one of its scheduling calls. Never by its wording, which I may type or
+    quote."""
     transcript = payload.get("transcript_path")
-    if not isinstance(transcript, str) or not transcript:
+    if reader is None or not isinstance(transcript, str) or not transcript:
         return False
-    return text.strip() in claude_state.scheduled_prompts(Path(transcript))
+    return text.strip() in reader.scheduled(Path(transcript))
 
 
-def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
-    """Record the prompt in <payload> as user-said in <window>, unless it is not mine."""
+def record_prompt(
+    window: str, payload: Mapping[str, Any], env: Mapping[str, str], harness: str = claude_state.HARNESS
+) -> str:
+    """Record the prompt in <payload>, given to <window>'s <harness>, as user-said, unless it is not mine."""
     if payload.get("hook_event_name", USER_PROMPT_EVENT) != USER_PROMPT_EVENT:
         return f"ignored: a {payload.get('hook_event_name')} hook"
     text = str(payload.get("prompt") or "")
@@ -113,7 +115,8 @@ def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str
     )
     if who is None:
         return f"skipped in {window}: not typed by me ({activity.excerpt(text, 60)!r})"
-    if scheduled_by_session(text, payload):
+    reader = AGENTS[harness].PROFILE.prompts
+    if scheduled_by_session(text, payload, reader):
         return f"skipped in {window}: scheduled by the session ({activity.excerpt(text, 60)!r})"
     ledger.configure_from_environment(command="hook")
     ledger.STORE.caller_window = window
@@ -122,8 +125,25 @@ def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str
         # noted again at delivery: a message queued for hours keeps its entry as long as a quote looks back
         events.note_phone(state_dir, window, text, now)
     entry = ledger.add_user_said(window, text, str(payload.get("session_id") or ""), via)
-    misplaced = "" if via else wrong_window(window, payload, entry, now, env)
-    return said_line(window, entry, misplaced)
+    if via:
+        return said_line(window, entry, "")
+    typed = typed_prompt(window, text, payload, now, reader)
+    return said_line(window, entry, wrong_window(typed, entry, env))
+
+
+def typed_prompt(
+    window: str, text: str, payload: Mapping[str, Any], at: datetime, reader: PromptReader | None
+) -> misplaced_approval.Typed:
+    """The prompt <text> of <payload>, as the check for an approval in the wrong window takes it."""
+    return misplaced_approval.Typed(
+        window=window,
+        text=text,
+        session=str(payload.get("session_id") or ""),
+        prompt=str(payload.get("prompt_id") or ""),
+        transcript=str(payload.get("transcript_path") or ""),
+        at=at,
+        reader=reader,
+    )
 
 
 def said_line(window: str, entry: Mapping[str, Any], misplaced: str) -> str:
@@ -133,33 +153,28 @@ def said_line(window: str, entry: Mapping[str, Any], misplaced: str) -> str:
     return f"user-said in {window}{tag} recorded on {on}" + (f"; {misplaced}" if misplaced else "")
 
 
-def wrong_window(
-    window: str, payload: Mapping[str, Any], entry: Mapping[str, Any], now: datetime, env: Mapping[str, str]
-) -> str:
+def wrong_window(typed: misplaced_approval.Typed, entry: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """Tell me on the phone when what I typed, recorded as <entry>, is an approval in a window that waits for
     none (lib/misplaced_approval.py). What it did; a failure is a line in the log, never the record's."""
-    typed = misplaced_approval.Typed(
-        window=window,
-        text=str(payload.get("prompt") or ""),
-        session=str(payload.get("session_id") or ""),
-        prompt=str(payload.get("prompt_id") or ""),
-        transcript=str(payload.get("transcript_path") or ""),
-        at=now,
-    )
     try:
         with ledger.locked_ledger(write=False) as data:
             items = list(data["items"].values())
         holds = bool(entry["items"] or entry["also_held"])
         return misplaced_approval.consider(ledger.STORE.state_dir, typed, items, holds)
     except (OSError, ValueError, KeyError, TypeError, ledger.LedgerError) as exc:
-        log(env, f"ERROR: no check for an approval in the wrong window, in {window}: {exc}")
+        log(env, f"ERROR: no check for an approval in the wrong window, in {typed.window}: {exc}")
         return ""
 
 
 def turn_end(
-    turn: TurnEnd, window: str, conversation: str, payload: Mapping[str, Any], env: Mapping[str, str]
+    turn: TurnEnd,
+    harness: str,
+    window: str,
+    conversation: str,
+    payload: Mapping[str, Any],
+    env: Mapping[str, str],
 ) -> str:
-    """Remember which session <conversation> is, and with events on what was said in this turn."""
+    """Remember which session of <harness> <conversation> is, and with events on what was said in the turn."""
     report = turn.report(conversation, payload)
     if isinstance(report, str):
         return report
@@ -167,7 +182,7 @@ def turn_end(
     with counted(turn, conversation, report):
         if env.get("BOSUN_EVENTS_ENABLED") == "1":
             said = [
-                record_prompt(window, {"prompt": text, "session_id": report.session_id}, env)
+                record_prompt(window, {"prompt": text, "session_id": report.session_id}, env, harness)
                 for text in report.new
             ]
     state_dir = env.get("BOSUN_STATE_DIR")
@@ -224,6 +239,11 @@ def known_agent(parser: argparse.ArgumentParser, harness: str) -> Any:
     if harness not in AGENTS:
         parser.error(f"no agent '{harness}': bosun knows {', '.join(AGENTS)}")
     return AGENTS[harness]
+
+
+def harness_of(args: argparse.Namespace) -> str:
+    """The agent <args> are about: Claude Code for a user-prompt hook that names none, as its windows do."""
+    return str(legacy_events().get(args.event) or args.harness or claude_state.HARNESS)
 
 
 def turn_end_of(parser: argparse.ArgumentParser, args: argparse.Namespace) -> TurnEnd | None:
@@ -299,7 +319,7 @@ def agent_hook(argv: list[str], env: Mapping[str, str]) -> int:
 def main(argv: list[str], env: Mapping[str, str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    turn = turn_end_of(parser, args)
+    turn, harness = turn_end_of(parser, args), harness_of(args)
     try:
         payload = json.loads(args.payload or sys.stdin.read() or "{}")
     except (OSError, json.JSONDecodeError) as exc:
@@ -309,9 +329,9 @@ def main(argv: list[str], env: Mapping[str, str]) -> int:
         return 0
     try:
         if turn is not None:
-            log(env, turn_end(turn, args.window, args.conversation or args.window, payload, env))
+            log(env, turn_end(turn, harness, args.window, args.conversation or args.window, payload, env))
         else:
-            log(env, record_prompt(args.window, payload, env))
+            log(env, record_prompt(args.window, payload, env, harness))
     except update_gate.WriteRefused as exc:
         if not exc.run_again:  # an older store, an update record that cannot be read
             log(env, f"ERROR: could not record a prompt typed in {args.window}: {exc}")

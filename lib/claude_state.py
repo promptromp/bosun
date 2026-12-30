@@ -101,9 +101,12 @@ from agent_files import (
     Conversation,
     FailedTurn,
     Found,
+    GivenPrompt,
     LaunchSettings,
     Profile,
+    PromptReader,
     Recorded,
+    SaidBefore,
     Screen,
     Whose,
     at_own_dialog,
@@ -209,6 +212,27 @@ def ask_watch(state: Path) -> tuple[Path, ...]:
     return (state / signals.SIGNALS_DIR, LIVE_SESSIONS_DIR, *prompt_bridge.watched(state))
 
 
+def said_before(prompt: GivenPrompt) -> SaidBefore | None:
+    """What the session last said before <prompt>, whose hook runs as it is given (PromptReader.before)."""
+    if not prompt.transcript:
+        return None
+    try:
+        for entry in replies_last_first(Path(prompt.transcript)):
+            at, text = entry_time(entry), reply_text(entry)
+            if text.strip() and at is not None and at <= prompt.at:
+                return SaidBefore(text)
+    except FileNotFoundError:
+        return SaidBefore("")  # a new session's first prompt
+    except OSError:
+        return None
+    return SaidBefore("")
+
+
+def own_schedule(transcript: Path) -> frozenset[str]:
+    """What the session scheduled for itself (PromptReader.scheduled): scheduled_prompts, defined below."""
+    return scheduled_prompts(transcript)
+
+
 HARNESS = "claude"
 NAMES_FILE = "claude-sessions.json"  # in bosun's state dir: the conversations bosun started, by name
 NAMES_LOCK = "claude-sessions.lock"  # held while one writer reads and replaces it
@@ -236,6 +260,7 @@ PROFILE = Profile(
     verifies_quotes=True,
     reads_worktrees_folder=True,  # additionalDirectories (worktrees_folder_settings)
     session_env=("CLAUDECODE",),
+    prompts=PromptReader(said_before, own_schedule),
     asks=AskReader(
         read=read_ask,
         watch=ask_watch,
