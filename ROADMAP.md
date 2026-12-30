@@ -299,6 +299,10 @@ events` reads the lock (`ioreg`), and the unlock goes to the orchestrator at onc
 context` says since when it waits, and the phone says once to unlock the Mac (`lib/unlock_watch.py`,
 [docs/design/events.md](docs/design/events.md#the-mac-is-unlocked)).
 
+**Done (2026-12-30): a session's own scheduled prompt is not taken for my words.** The prompt hook skips a prompt whose
+whole text is that of one of the session's scheduling calls (`claude_state.scheduled_prompts`,
+[docs/design/events.md](docs/design/events.md#shape)).
+
 **Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
 window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the
 Mac, those helpers leave the pane's shell at once (launchd adopts them), and on the mornings before the same restarts
