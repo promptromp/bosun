@@ -145,7 +145,10 @@ enum CardControl {
     return await CardGate.shared.run {
       guard let card = inApp ? observeLive() : live() else { return "none" }
       let current = state(card)
-      let decision = current.decide(ask, known: known)
+      let ownWaits =
+        !WaitingSet.isGone(askId: current.askId, deployment: current.deployment, sentAt: current.sentAt)
+        && !Snoozes.holds(askId: current.askId, deployment: current.deployment)
+      let decision = current.decide(ask, known: known, ownWaits: ownWaits)
       let waiting = !WaitingSet.isGone(askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt)
       guard waiting else { return "gone" }
       // A snoozed request stays off the card (`staleness` ignores snoozes: it can still be answered).
@@ -171,10 +174,7 @@ enum CardControl {
         let marked = markAlerted(ask, claim: claim, card: card.id)
         return "same+alert \(claimed) \(marked) alertedAgeMs=\(ageMs(ask))"
       }
-      if decision == .notice {
-        let next = CardPlan.next(current, known: known, answered: answeredMap(), by: by, at: Date())
-        if let next { await set(card, next) }
-      }
+      if decision == .notice { return "notice \(claimed) card=\(await move(card, known: known, by: by))" }
       guard decision == .show else { return "\(decision.rawValue) \(claimed)" }
       var next = CardState.waiting(ask, by: by, at: Date())
       if let text = answeredMap()[ask.askId] {

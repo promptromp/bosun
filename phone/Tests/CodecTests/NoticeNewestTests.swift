@@ -113,6 +113,14 @@ final class NoticeNewestTests: XCTestCase {
       "answered", "without a notice, as before")
   }
 
+  /// A card not yet brought up to date: its request was answered or closed since, so it holds off no notice.
+  func testACardWhoseRequestIsGoneHoldsOffNoNotice() {
+    let stale = card(ask("a", 0))
+    XCTAssertEqual(stale.decide(notice(10), known: [notice(10)]), .notice, "it still waits")
+    XCTAssertEqual(stale.decide(notice(10), known: [notice(10)], ownWaits: false), .show)
+    XCTAssertEqual(stale.decide(notice(10), known: [ask("b", 5)], ownWaits: false), .notice, "another waits")
+  }
+
   /// bosun sends a notice from the orchestrator's window, as it does every proposal, so a reply to an announced
   /// proposal finds the notice as its conversation's latest.
   func testAReplyInANoticesConversationGoesToTheRequestInIt() {

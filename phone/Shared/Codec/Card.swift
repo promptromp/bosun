@@ -108,10 +108,12 @@ struct CardState: Codable, Hashable, Sendable {
   /// Whether an Ask should replace what the card shows: a different ask that is not
   /// older than the one shown (two paths may deliver the same push, in either order).
   /// A notice does so only when no request the phone can answer waits, on the card or in `known` (needed for a
-  /// notice only), and gives way to one that comes later (`NewestRequest`).
-  func decide(_ ask: Ask, known: [Ask] = []) -> ShowDecision {
+  /// notice only), and gives way to one that comes later (`NewestRequest`). `ownWaits`: false when the card's own
+  /// request has left Waiting and the card doesn't say so yet.
+  func decide(_ ask: Ask, known: [Ask] = [], ownWaits: Bool = true) -> ShowDecision {
     if state != .idle, ask.askId == askId { return .same }
-    if ask.isNotice, NewestRequest.pick(known + [ask] + own)?.askId != ask.askId { return .notice }
+    let others = known + (ownWaits ? own : [])
+    if ask.isNotice, NewestRequest.pick(others + [ask])?.askId != ask.askId { return .notice }
     if state == .idle || (state == .waiting && Notice.isNotice(askId) && ask.takesAnswer) { return .show }
     return ask.sentAt >= sentAt ? .show : .older
   }

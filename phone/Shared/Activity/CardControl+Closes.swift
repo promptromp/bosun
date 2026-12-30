@@ -58,11 +58,12 @@ extension CardControl {
       at: Date())
   }
 
-  /// The refresh's move of a live card (inside the gate): to the plan's next state, else off a snoozed request or one
-  /// that has left Waiting (closed at its Mac included), else set again when iOS reports something else. Before any
-  /// of these but a newer request, an answer of this phone's that came after its Mac closed the request (the relay's
-  /// `late`) turns the card's "Answered" into where it was handled (`CardHandled.late`).
-  private static func move(_ card: Card, known: [Ask], by path: String) async -> String {
+  /// The refresh's move of a live card, and that of a card a notice is held off (inside the gate): to the plan's next
+  /// state, else off a snoozed request or one that has left Waiting (closed at its Mac included), else set again when
+  /// iOS reports something else. Before any of these but a newer request, an answer of this phone's that came after
+  /// its Mac closed the request (the relay's `late`) turns the card's "Answered" into where it was handled
+  /// (`CardHandled.late`).
+  static func move(_ card: Card, known: [Ask], by path: String) async -> String {
     let current = state(card)
     let reported = reported(card)
     let planned = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())
