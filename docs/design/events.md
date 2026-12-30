@@ -56,9 +56,19 @@ Verbatim up to 2000 characters, redacted like learning's digest (`lib/redact.py`
 not mine are skipped: what bosun pasted (`bosun send` notes a hash of each message), its
 known openings (`Ledger id`, `Update to ledger item`, the drain prompt), slash commands, and what
 Claude Code injects (background-task notifications, peer messages and their delivery notices,
-which also fire the hook). Readers: `ledger said [<id>] [--window W] [--since T]`, `ledger show`
+which also fire the hook), and what the session scheduled for itself (below). Readers: `ledger said [<id>] [--window W] [--since T]`, `ledger show`
 (`derived.user_said`) and `ledger reports --since`. The transcript side is fixed too:
 `claude_state.user_prompts()` returns typed and queued prompts, and learning's digest uses it.
+
+**A session's own scheduled prompts** (task:2026-12-30/zhye2k). When a prompt that a Claude Code session scheduled for itself fires (`CronCreate`,
+`ScheduleWakeup`, `/loop`), the hook runs as for one I type, and its input has no field that says so (checked on
+2.1.358: `session_id`, `transcript_path`, `cwd`, `prompt_id`, `permission_mode`, `hook_event_name` and `prompt`, for
+both). So the hook compares the prompt with the prompts of the session's own scheduling calls in its transcript
+(`claude_state.scheduled_prompts`), and skips it when the whole text is the same after trimming: `skipped in
+<window>: scheduled by the session` in the hook log, nothing in the ledger, no event. It never goes by wording ("not
+a new user message"), which I may type or quote. Calls made before this was built count too, since they are in the
+transcript. If Claude Code ever expands a scheduled prompt before it fires, the texts differ and it is recorded as
+before.
 
 **Every report.** `ledger reports --since` lists every report in the window, each item's in order,
 with what I said about it in between; without `--since` it still shows the latest report of open

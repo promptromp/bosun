@@ -305,6 +305,18 @@ def test_it_goes_once_one_of_them_is_answered_and_not_for_a_new_one(world: World
     assert world.notices() == []
 
 
+def test_an_approval_the_session_scheduled_is_skipped_before_this_check(world: World) -> None:
+    world.spawned("Round the totals")
+    call = {"type": "tool_use", "id": "toolu_1", "name": "CronCreate", "input": {"prompt": "Approved all"}}
+    with world.transcript.open("a") as transcript:
+        transcript.write(json.dumps({"type": "assistant", "message": {"content": [call]}}) + "\n")
+    world.types("Approved all")
+    assert world.notices() == [] and "wrong window" not in world.log()
+    assert "skipped in exporter: scheduled by the session" in world.log()
+    world.types("approved", "p-2")  # typed in the same session: told as ever
+    assert len(world.notices()) == 1
+
+
 def test_part_of_a_longer_message_gets_none(world: World) -> None:
     world.spawned("Round the totals")
     world.types("approved, and then run the export for October")

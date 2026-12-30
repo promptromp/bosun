@@ -1909,6 +1909,14 @@ check "a prompt bosun passes at launch is not taken for mine" bash -c '
   for _ in $(seq 1 50); do grep -q "skipped in exporter: not typed by me (.Bosun started this fresh" "$2"/hook-*.log 2>/dev/null && break; sleep 0.1; done
   grep -q "skipped in exporter: not typed by me (.Bosun started this fresh" "$2"/hook-*.log &&
     "$1" ledger said | grep -q "control typed by me" && ! "$1" ledger said | grep -q "fresh conversation"' _ "$BOSUN" "$BOSUN_LOG_DIR" "$REPO_A"
+jq -nc '{type: "assistant", message: {content: [{type: "tool_use", id: "t1", name: "CronCreate", input: {prompt: "Daily export check.\n"}}]}}' >"$WORK/scheduling.jsonl"
+check "a prompt the session scheduled for itself is not taken for mine, and one that quotes it is" bash -c '
+  for prompt in "Daily export check." "why do I see Daily export check. every day?"; do
+    payload="$(jq -nc --arg p "$prompt" --arg t "$3" "{hook_event_name: \"UserPromptSubmit\", session_id: \"s-1\", transcript_path: \$t, prompt: \$p}")"
+    BOSUN_HOOK_SYNC=1 BOSUN_EVENTS_ENABLED=1 "$1" hook user-prompt --window exporter <<<"$payload" || exit 1
+  done
+  grep -q "skipped in exporter: scheduled by the session (.Daily export check" "$2"/hook-*.log &&
+    [ "$("$1" ledger said | grep -c "Daily export check")" = 1 ]' _ "$BOSUN" "$BOSUN_LOG_DIR" "$WORK/scheduling.jsonl"
 rm -f "$BOSUN_LOG_DIR"/hook-*.log # the ERROR line above is expected, not one for the watchdog
 check "reports --since shows what I said with the reports" contains "$(L reports --since 2000-01-01T00:00:00Z)" "$TASK  [task: delegated] user said"
 check "working marks the window's active item" contains "$(L working "$TASK")" "ok: exporter is working on $TASK"
