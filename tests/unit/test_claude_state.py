@@ -796,6 +796,45 @@ class ReplyTextsTest(unittest.TestCase):
         self.assertEqual(replies[0].at, datetime(2026, 12, 5, 10, 0, 1, tzinfo=UTC))
 
 
+class ScheduledPromptsTest(unittest.TestCase):
+    """What a session scheduled for itself (CronCreate, ScheduleWakeup): the calls' own texts."""
+
+    def scheduled(self, *entries: Any) -> frozenset[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "s.jsonl"
+            path.write_text("".join(f"{e if isinstance(e, str) else json.dumps(e)}\n" for e in entries))
+            return claude_state.scheduled_prompts(path)
+
+    @staticmethod
+    def call(name: str, given: Any) -> dict[str, Any]:
+        block = {"type": "tool_use", "id": "toolu_1", "name": name, "input": given}
+        return {"type": "assistant", "message": {"role": "assistant", "content": [block]}}
+
+    def test_each_scheduling_call_s_text_is_found_trimmed(self) -> None:
+        found = self.scheduled(
+            self.call("CronCreate", {"cron": "43 8 * * *", "prompt": "  check\nthe export \n"}),
+            self.call("CronCreate", {"cron": "43 8 * * *", "prompt": "check\nthe export"}),  # the entry again
+            self.call("ScheduleWakeup", {"delaySeconds": 600, "prompt": "look at the build"}),
+        )
+        self.assertEqual(found, {"check\nthe export", "look at the build"})
+
+    def test_nothing_else_that_names_the_tools_counts(self) -> None:
+        said = {"type": "user", "message": {"content": 'why "CronCreate" and "tool_use"?'}}
+        found = self.scheduled(
+            self.call("Bash", {"prompt": '"CronCreate"'}),
+            self.call("CronCreate", {"cron": "* * * * *"}),
+            self.call("ScheduleWakeup", "not an object"),
+            {"type": "assistant", "message": '"tool_use" "CronCreate"'},
+            said,
+            '["tool_use", "CronCreate"]',
+            '{"tool_use" "CronCreate"',
+        )
+        self.assertEqual(found, frozenset())
+
+    def test_a_transcript_that_cannot_be_read_has_none(self) -> None:
+        self.assertEqual(claude_state.scheduled_prompts(Path("/nonexistent/s.jsonl")), frozenset())
+
+
 class AdvisorTest(unittest.TestCase):
     """The advisor: its settings for BOSUN_ADVISOR_MODEL, and whether it pairs with a window's model."""
 

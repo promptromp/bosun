@@ -23,7 +23,8 @@ item(s) the window holds (lib/activity.py), so the orchestrator never asks me ag
 there. A message I sent from the phone through the relay (on events' phone list) is recorded too, with
 `via: "phone"`; it is mine, but never a quote of my words (approvals.is_genuine). Prompts bosun pasted
 (`bosun send`), slash commands and messages Claude Code injects (peer sessions, background tasks) are not
-mine and are skipped.
+mine and are skipped, and so is a prompt the session scheduled for itself (CronCreate, ScheduleWakeup), told
+by its whole text being that of the call that scheduled it.
 
 It never blocks or changes the prompt: it reads the JSON, forks, and the parent exits 0 at once;
 the child does the work and logs what it did (errors as ERROR lines, which the watchdog reports)
@@ -50,6 +51,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity
 import adoption
+import claude_state
 import events
 import ledger
 import update_gate
@@ -82,6 +84,16 @@ def log(env: Mapping[str, str], message: str) -> None:
         handle.write(line)
 
 
+def scheduled_by_session(text: str, payload: Mapping[str, Any]) -> bool:
+    """Whether <text> is a prompt the session scheduled for itself (Claude Code, whose hook names the
+    session's transcript): the whole text of one of its scheduling calls. Never by its wording, which I may
+    type or quote."""
+    transcript = payload.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript:
+        return False
+    return text.strip() in claude_state.scheduled_prompts(Path(transcript))
+
+
 def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """Record the prompt in <payload> as user-said in <window>, unless it is not mine."""
     if payload.get("hook_event_name", USER_PROMPT_EVENT) != USER_PROMPT_EVENT:
@@ -97,6 +109,8 @@ def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str
     )
     if who is None:
         return f"skipped in {window}: not typed by me ({activity.excerpt(text, 60)!r})"
+    if scheduled_by_session(text, payload):
+        return f"skipped in {window}: scheduled by the session ({activity.excerpt(text, 60)!r})"
     ledger.configure_from_environment(command="hook")
     ledger.STORE.caller_window = window
     via = "phone" if who == "phone" else ""
