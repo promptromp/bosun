@@ -23,8 +23,9 @@ enum ReadReply {
   }
 
   /// " It needs you at the Mac." for a request only the Mac can answer, so Siri doesn't leave you waiting to say yes.
+  /// Not for a notice, which asks nothing.
   private static func atMacNote(_ ask: Ask) -> String {
-    ask.needsMac ? " It needs you at the Mac." : ""
+    ask.needsMac && !ask.isNotice ? " It needs you at the Mac." : ""
   }
 
   /// "", or "From work-laptop: " when the ask is not the default deployment's.
@@ -42,6 +43,7 @@ enum VoiceAct {
   /// The reply when the phrase must not act, or nil when it acts (on `latest`, or on no open ask as today).
   static func refusal(_ action: Action, latest: Ask?, snoozed: Int, fetched: Bool) -> String? {
     let result = action == .approve ? "nothing was approved" : "your answer wasn't sent"
+    if let latest, latest.isNotice { return "bosun's latest is only a notice, so \(result)." }
     if let latest { return latest.needsMac ? "That request needs you at the Mac, so \(result)." : nil }
     // A message reply acts on whatever ask it matched, or on none; only an at-the-Mac ask stops it.
     if action == .reply { return nil }

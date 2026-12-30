@@ -1,5 +1,5 @@
-// bosun's notice that an approval went to the wrong window (`-bosunDemoNotice`): its card, its page and the Lock
-// Screen card's preview, as pictures.
+// bosun's notice that an approval went to the wrong window (`-bosunDemoNotice`): nothing on its card or its page
+// answers it or names the Mac, and a tap on its notification opens the Waiting list, whatever was open.
 import XCTest
 
 @MainActor
@@ -8,8 +8,6 @@ final class NoticeUITests: XCTestCase {
 
   override func setUp() { continueAfterFailure = false }
 
-  override func tearDown() { XCUIDevice.shared.appearance = .light }
-
   private func launch(_ extra: [String]) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["-bosunDemo", "-bosunDemoNotice"] + extra
@@ -17,39 +15,70 @@ final class NoticeUITests: XCTestCase {
     return app
   }
 
-  /// Written to BOSUN_SHOTS_DIR when set (`phone/build.sh uitest`), and always attached to the result.
-  private func shot(_ name: String) {
-    let screenshot = XCUIScreen.main.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    let dir = ProcessInfo.processInfo.environment["BOSUN_SHOTS_DIR"] ?? ""
-    guard !dir.isEmpty else { return }
-    let file = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")
-    try? screenshot.pngRepresentation.write(to: file)
+  // MARK: Its card and page
+
+  /// What a request at the Mac says; the Working section's "waits at the Mac" is another window's state.
+  private let atMac = NSPredicate(
+    format: "label CONTAINS 'you at the Mac' OR label CONTAINS 'Answer it at the Mac'")
+
+  func testItsCardInformsAndOffersNoAnswer() {
+    let app = launch(["-bosunTab", "waiting"])
+    let note = app.descendants(matching: .any)["notice-\(notice)"].firstMatch
+    XCTAssertTrue(note.waitForExistence(timeout: 10))
+    let words = NSPredicate(format: "label BEGINSWITH %@", "Your \"Approved all\" went to")
+    XCTAssertTrue(app.staticTexts.matching(words).firstMatch.exists)
+    XCTAssertFalse(app.descendants(matching: .any)["at-mac-\(notice)"].exists)
+    XCTAssertEqual(app.descendants(matching: .any).matching(atMac).count, 0, "the folded list names no Mac")
+    for button in ["approve", "deny", "recommended", "choose", "other", "review"] {
+      XCTAssertFalse(app.buttons["\(button)-\(notice)"].exists, button)
+    }
+    app.staticTexts["title-\(notice)"].tap()
+    XCTAssertTrue(app.descendants(matching: .any)["request-notice"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.descendants(matching: .any)["request-at-mac"].exists)
+    XCTAssertEqual(app.descendants(matching: .any).matching(atMac).count, 0)
+    for control in ["request-approve", "request-deny", "request-voice", "request-send", "request-other"] {
+      XCTAssertFalse(app.buttons[control].exists, control)
+    }
   }
 
-  private func shots(_ shade: String) {
-    var app = launch(["-bosunTab", "waiting"])
-    XCTAssertTrue(app.staticTexts["title-\(notice)"].waitForExistence(timeout: 10))
-    shot("notice-waiting-\(shade)")
-    app.terminate()
-    app = launch(["-bosunTab", "waiting", "-bosunOpen", notice])
-    XCTAssertTrue(app.navigationBars["Request"].waitForExistence(timeout: 10))
-    shot("notice-page-\(shade)")
-    app.terminate()
-    app = launch(["-bosunTab", "diagnostics", "-bosunDiagnosticsPage", "Card"])
-    let preview = app.staticTexts["Notice"].firstMatch
-    XCTAssertTrue(preview.waitForExistence(timeout: 10))
-    for _ in 0..<8 { app.swipeUp() }
-    shot("notice-card-\(shade)")
+  // MARK: Its notification
+
+  /// Launches with `ask`'s notification armed, leaves a page open on Waiting and the app on History, then taps the
+  /// notification in Notification Center.
+  private func tapNotification(of ask: String, title: String) -> XCUIApplication {
+    let app = launch(["-bosunTab", "waiting", "-bosunDemoAlert", ask])
+    let other = app.staticTexts["title-ask-demo-approve"]
+    XCTAssertTrue(other.waitForExistence(timeout: 10))
+    other.tap()
+    XCTAssertTrue(app.navigationBars["Request"].waitForExistence(timeout: 5))
+    app.tab(.history).tap()
+    XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+    XCUIDevice.shared.press(.home)
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 10))
+    let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
+    let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+    // Held at the end: a tap while the list still slides is taken for a swipe on the notification.
+    top.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .default, thenHoldForDuration: 1)
+    let alert = springboard.descendants(matching: .any)
+      .matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS %@", title))
+      .firstMatch
+    XCTAssertTrue(alert.waitForExistence(timeout: 15), "the notification")
+    alert.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    return app
   }
 
-  func testPicturesLight() { shots("light") }
+  func testItsNotificationOpensTheWaitingList() {
+    let app = tapNotification(of: notice, title: "Approval in the wrong window")
+    let list = app.navigationBars["Waiting"]
+    XCTAssertTrue(list.waitForExistence(timeout: 10), "the list, not the page left open")
+    XCTAssertTrue(app.staticTexts["title-\(notice)"].waitForExistence(timeout: 5))
+  }
 
-  func testPicturesDark() {
-    XCUIDevice.shared.appearance = .dark
-    shots("dark")
+  func testAnotherRequestsNotificationLeavesTheTab() {
+    let app = tapNotification(of: "ask-demo-choice-plain", title: "Which environment")
+    XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5), "as before")
+    XCTAssertFalse(app.navigationBars["Waiting"].exists)
   }
 }

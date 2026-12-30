@@ -223,6 +223,9 @@ struct Ask: Codable, Equatable, Sendable {
   var isChoice: Bool { !options.isEmpty }
   /// An orchestrator proposal, known by its id (`Proposal`).
   var isProposal: Bool { Proposal.isProposal(askId) }
+  /// bosun only tells me something, known by its id (`Notice`). It `needsMac` too, by its category, so nothing answers
+  /// it; the screens and Siri ask this first, for their words.
+  var isNotice: Bool { Notice.isNotice(askId) }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
   /// The agent's own dialog, or a request whose phone answer missed (the relay types no other answer to it): only
   /// the Mac can answer it, so no screen, intent or notification offers an answer.

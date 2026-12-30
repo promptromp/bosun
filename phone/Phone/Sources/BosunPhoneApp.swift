@@ -55,7 +55,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
       "app-launch", "background=\(application.applicationState == .background)",
       source: Source.app, locked: locked)
     // Background launches too (a notification action, a card button, a silent push).
-    guard !AppMode.demo else { return true }
+    guard !AppMode.demo else {
+      DemoAlert.arm()
+      return true
+    }
     Task.detached { await PhoneCloud.registerAtLaunch() }
     CardRefresh.run(path: "launch", fetch: 3)
     OutboxRetry.run(path: "launch")
@@ -207,6 +210,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
       window: (content.userInfo["window"] as? String) ?? "")
     let action = response.actionIdentifier
     let locked = !LockProbe.protectedDataAvailable()
+    if Notice.opensWaiting(askId: askId, opened: action == UNNotificationDefaultActionIdentifier) {
+      Task { @MainActor in AppRouter.shared.waitingListAsked = true }
+    }
     // The category has no actions; a response that names one anyway answers nothing.
     let atMac = content.categoryIdentifier == AskCategory.atMac
     var items = atMac ? [] : Self.items(for: response, about: about, locked: locked)

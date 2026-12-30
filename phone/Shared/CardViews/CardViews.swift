@@ -85,6 +85,9 @@ struct CardButtons: View {
       // A long command: no answer here; tapping the card opens its page (the widget's link).
       Text(CardActions.reviewLabel).font(.caption.weight(.semibold)).lineLimit(1)
         .accessibilityIdentifier("card-review")
+    } else if Notice.isNotice(state.askId) {
+      Text(Notice.label).font(.caption.weight(.semibold)).lineLimit(1)
+        .accessibilityIdentifier("card-notice")
     } else if state.atMac {
       Text(CardActions.atMacLabel).font(.caption.weight(.semibold)).lineLimit(1)
         .accessibilityIdentifier("card-at-mac")

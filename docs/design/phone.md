@@ -425,7 +425,29 @@ The relay ([design](phone-relay.md)) applies these rules and runs the command li
   Codex's or agy's, and for now an orchestrator proposal that waits for your approval ([phone
   relay](phone-relay.md#proposals-on-the-phone)). A request whose phone answer missed (`Ask.missed`,
   [above](#waiting-and-history)) keeps its own category but is treated the same (`needsMac`). The phone shows "Needs
-  you at the Mac", with no answer button in the app, the notification, the card or Siri.
+  you at the Mac", with no answer button in the app, the notification, the card or Siri. A notice (below) has the
+  category too, but not the words.
+
+### Notices
+
+A notice tells you something and asks nothing. bosun sends one kind, "Approval in the wrong window" ([phone
+relay](phone-relay.md)), as a dialog of the category `ASK_AT_MAC`, so an older app shows it and no app answers it. Its
+card used to say "Needs you at the Mac", which was wrong: the items it counts can be answered on the phone
+(task:2026-12-30/ht4qwt). The phone knows a notice by its id, which starts with `notice:` (`Notice`), as it knows a
+proposal, because the notification and the Lock Screen card have only the id.
+
+- **Nothing answers it.** `Ask.needsMac` stays true for it, which is what every path that answers checks. Only the
+  words differ.
+- **Its card** has all of bosun's words (which words, which window, how many wait), "For your information" where another
+  card has its buttons, and a quiet rail, not the amber one. Snooze and Dismiss are there as on any card. It still
+  counts under "Needs you", since the items it speaks of do need you.
+- **Its page** says there is nothing to answer on it and where the items are. The Lock Screen card says "For your
+  information", and Siri, asked to approve or answer while it is the latest, that it is only a notice.
+- **A tap on its notification opens the Waiting list** (`Notice.opensWaiting`), whichever tab, page or Settings the app
+  was left on. A sheet with words you are writing stays, with the list behind it. Clearing the notification opens
+  nothing, and a tap on any other request's still opens the app where it was left.
+
+`-bosunDemoNotice` puts one in the demo, and `-bosunDemoAlert <ask id>` has a UI test tap its real notification.
 
 ## The records: who deletes what
 

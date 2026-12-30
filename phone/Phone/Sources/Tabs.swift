@@ -164,6 +164,14 @@ struct RootView: View {
       router.settingsShown = false
       selection = .waiting
     }
+    // A tap on a notice's notification: the Waiting list, over whatever was open. A sheet with words being written
+    // (compose, a voice answer) stays, the list behind it.
+    .onChange(of: router.waitingListAsked, initial: true) { _, asked in
+      guard asked else { return }
+      router.settingsShown = false
+      router.chooseAsk = nil
+      selection = .waiting
+    }
     .onAppear { if AppTab.launchChoice == .settings { router.settingsShown = true } }
     .onChange(of: !FromYou.targets(model.macs).isEmpty, initial: true) { _, ready in
       if ready, AppTab.launchChoice == .compose, !composeOpenedAtLaunch {

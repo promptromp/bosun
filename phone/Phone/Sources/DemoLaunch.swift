@@ -46,6 +46,9 @@ enum DemoLaunch {
   /// nothing, so it ends failed, with share and copy offered).
   static var pressDiagnostics: Bool { arguments.contains("-bosunDemoDiagnostics") }
 
+  /// `-bosunDemoAlert <ask id>`: that request's notification, once the app goes to the background (`DemoAlert`).
+  static var alert: String? { value(after: "-bosunDemoAlert") }
+
   /// `-bosunUnfold`: Waiting starts with every request shown, not the first few and "Show N more".
   static var unfold: Bool { arguments.contains("-bosunUnfold") }
 
