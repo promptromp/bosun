@@ -269,6 +269,42 @@ class TurnEnd:
     legacy_event: str = ""
 
 
+@dataclass(frozen=True, kw_only=True)
+class GivenPrompt:
+    """A prompt a session was given, as the hook that records it knows it."""
+
+    session: str  # the session's id
+    transcript: str  # the session's file as the agent's hook names it; "": it names none
+    text: str
+    at: datetime  # when the hook ran: for an agent that reports at a turn's end, that turn's end
+
+
+@dataclass(frozen=True)
+class SaidBefore:
+    """What a session had said to its person when a prompt was given, by its own record of the prompt."""
+
+    text: str  # "": it had said nothing yet
+    asked: bool = False  # it had put a question with its question tool
+    at: datetime | None = None  # when the prompt was given; None: the record does not say
+
+
+def none_scheduled(_transcript: Path) -> frozenset[str]:
+    return frozenset()
+
+
+@dataclass(frozen=True)
+class PromptReader:
+    """How bosun reads, in an agent's own record, what a prompt I typed answers and which prompts were not
+    typed (lib/hook.py, lib/misplaced_approval.py)."""
+
+    # None: not known. It goes by where the prompt is in the record, never by the time alone: a reply can
+    # carry the same second as the prompt it answers.
+    before: Callable[[GivenPrompt], SaidBefore | None]
+    # the whole texts, trimmed, of the prompts a session scheduled for itself, none when its file cannot be
+    # read; none_scheduled for an agent whose scheduled prompts never reach the hook as typed ones
+    scheduled: Callable[[Path], frozenset[str]] = none_scheduled
+
+
 @dataclass(frozen=True)
 class AgentHooks:
     """The hooks an agent runs through bosun (`bosun hook agent --harness <agent> --event <event>`)."""
@@ -475,6 +511,7 @@ class Profile:
     setup_note: str = ""  # what `bosun init` tells the person about running them on it
     turn_end: TurnEnd | None = None  # how it reports the end of a turn; None: it does not
     hooks: AgentHooks | None = None  # the hooks it runs through bosun; None: it has none
+    prompts: PromptReader | None = None  # what its record says around a prompt; None: bosun reads none of it
     setup: AgentSetup | None = None  # what bosun sets up in it once, before a window starts; None: nothing
     # the arguments to its command that update it, which `bosun morning` runs once at a quiet moment; () for
     # an agent that updates itself or is updated by hand

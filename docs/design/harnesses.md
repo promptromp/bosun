@@ -513,6 +513,20 @@ fixtures (`approval-sidebar-open-0.179.0.ansi`, `question-aside-sidebar-0.179.0.
 `question-aside-open-sidebar-0.179.0.ansi`, `question-aside-long-sidebar-0.179.0.ansi`,
 `question-aside-open-long-sidebar-0.179.0.ansi`, `question-plan-sidebar-0.179.0.ansi`).
 
+### What Codex 0.180 showed: a prompt and what came before it
+
+Read in two working windows' session files on a Mac (2026-12-30, 399 messages), for the notice of an approval typed in
+the wrong window ([phone-relay.md](phone-relay.md), "An approval in the wrong window"):
+
+- Each message to Codex is an `item_completed` record with an item `UserMessage`, its text in `content` and the time in
+  `timestamp`; each of its own is an `AgentMessage`, a comment (`commentary`) or the answer (`final_answer`).
+- It also speaks through tools: `request_user_input_async` asks a question and lets the turn go on, and
+  `send_message_to_user_async` says something. An answer to such a question is a `UserMessage` that starts with
+  `<send_user_message_question_reply>`, which bosun does not take for typed words, as before.
+- A file of 550 MB took 3 seconds to read through from its end.
+- No scheduled prompt was in either file. The source (`rust-v0.180.0`) sends a scheduled heartbeat as a message
+  wrapped in `<heartbeat>`, which bosun already skips; not seen live.
+
 ### Whose a session is
 
 One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose
@@ -592,7 +606,8 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
 | The orchestrator | Claude Code only, and it must be installed. `BOSUN_ORCHESTRATOR=""` runs windows with no orchestrator and stops preflight asking for it, but `bosun init`, `install.sh` and `bosun doctor` still require the `claude` command | Claude Code only, and the headless jobs (login check, learning, the Slack watcher) stay on it too |
 | Remote Control from your phone | No such thing: drive the window from a terminal | Asked for with `--remote-control`; the live run has not shown it yet |
 | A revoked login | Not reported. `codex login status` only says a key is there, and a failed request shows on the screen but not in the session file | Not reported: bosun checks that the Keychain item exists, with no model call |
-| What you said in a window | Recorded when the turn ends, not when you press Return, because that is when Codex reports it | Recorded at the first `PreInvocation` that carries a new `lastUserInput`, so when the turn starts |
+| What you said in a window | Recorded when the turn ends, not when you press Return, because that is when Codex reports it; so is the phone's notice of an approval typed in the wrong window | Recorded at the first `PreInvocation` that carries a new `lastUserInput`, so when the turn starts |
+| A prompt the session scheduled for itself, told by its text | No such check: a scheduled heartbeat starts with a tag, which is skipped anyway (from the source, not seen live); cron automations not tested | The check runs, though a fired timer never reaches the hook as typed (1.6.6) |
 | The watchdog's `waiting`, `spend-limit`, `context-size` and `no-credit` | `waiting` fires for Codex's approvals (a command's, edits') and its questions, read from the window's screen while a call in the session file has no output yet or a question has no answer (below). With bosun's default flags (`--approve-for-me`) Codex never asks for an approval, but it can still ask a question. Its other dialogs read as busy; `bosun send` reads them from the screen (above). The other three read Claude Code's transcripts | `waiting` fires from `agy`'s dialogs, read from the screen while a window is busy. `spend-limit`, `context-size` and `no-credit` read Claude Code's transcripts, so not for `agy` |
 | Impact stats and daily learning | Read Claude Code's transcripts, so Codex sessions are not counted. `lib/learn_digest.py`'s `Harness` protocol is where an adapter goes | Not counted: `agy`'s transcript store is undocumented |
 | Autocompact | Claude Code only: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing on a Codex window | None: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing |

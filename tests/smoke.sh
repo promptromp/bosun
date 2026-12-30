@@ -7764,7 +7764,7 @@ FAKE
   check "... and bosun context lists none" contains "$(BOSUN_SESSION_NAME=perm-border "$BOSUN" context 2>&1 | grep -A2 "widened permissions")" "(none)"
   tmux -L "$SOCKET" kill-session -t =perm-border 2>/dev/null
 
-  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-refresh,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py,libexec/bosun-watchdog,lib/watchdog.py,lib/dialog_waits.py,libexec/bosun-events'
+  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-refresh,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py,libexec/bosun-watchdog,lib/watchdog.py,lib/dialog_waits.py,libexec/bosun-events,libexec/bosun-hook'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"
   AL_STATE="$BOSUN_STATE_DIR"
@@ -7816,6 +7816,20 @@ FAKE
   check "... its hook having left the command to agy, never answered it" grep -qF "PreToolUse ask: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   al_window agyl "run git status" Enter
   check "a git command through bosun's plugin is approved, with the sandbox lifted, as bosun's hook answers it" wait_for 60 grep -qF "PreToolUse git status: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  # What a prompt answers, and when, is read from the transcript agy keeps (lib/agy_said.py): found there, the notice
+  # goes on to ask what waits; a prompt that is not in it leaves the last reply unknown.
+  al_window agyl "Approved all" Enter
+  al_transcript="$AL_HOME/brain/$conversation/.system_generated/logs/transcript_full.jsonl"
+  check "agy's transcript has the prompt and its answer" wait_for 60 bash -c '[ "$(tail -n 2 "$1" | jq -r .type | paste -sd, -)" = USER_INPUT,PLANNER_RESPONSE ] && tail -n 2 "$1" | grep -q "Approved all"' _ "$al_transcript"
+  al_typed() { # <prompt>
+    jq -nc --arg p "$1" --arg t "$al_transcript" '{prompt: $p, session_id: "s-agy", transcript_path: $t}' |
+      BOSUN_HOOK_SYNC=1 BOSUN_EVENTS_ENABLED=1 "$BOSUN" hook user-prompt --harness agy --window agyl
+  }
+  al_typed "Approved all"
+  check "... from which an approval typed there is weighed for the wrong-window notice" grep -hqE "user-said in agyl .*(in the wrong window: nothing waits|a notice for the phone)" "$BOSUN_LOG_DIR"/hook-*.log
+  al_typed "approved both"
+  check "... and gets none when the transcript does not have it" grep -hqF "in the wrong window: the window's last reply is not known" "$BOSUN_LOG_DIR"/hook-*.log
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
   al_window agyl "run aws ec2 describe-instances --region us-east-1" Enter
   check "a command of a family named in the window's relaxed: is approved by its hook, as agy runs it" wait_for 60 grep -qF "PreToolUse aws ec2 describe-instances --region us-east-1: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"

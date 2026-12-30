@@ -70,6 +70,18 @@ a new user message"), which I may type or quote. Calls made before this was buil
 transcript. If Claude Code ever expands a scheduled prompt before it fires, the texts differ and it is recorded as
 before.
 
+The other agents (task:2026-12-30/9rfxmr; each agent's reader is its `Profile.prompts`, a `PromptReader` in
+`lib/agent_files.py`):
+
+- **`agy`:** the same check runs, on the prompts of its `schedule` tool (`lib/agy_said.py`). On 1.6.6 it has nothing
+  to skip: a timer that fires comes as a system message, which its hook does not report as typed (459 fires in one
+  window's transcript, none recorded as mine).
+- **Codex:** not built, because no scheduled prompt has been seen in a window's session file to compare with. In its
+  source (0.180.0) a scheduled heartbeat is a message wrapped in `<heartbeat>`, and any prompt that starts with a tag
+  is already skipped as `not typed by me`. Its cron automations are not tested, and are not known to run in a window's
+  conversation. The trigger a turn was started by says nothing of a prompt: words I typed were steered into turns
+  that something else had started.
+
 **Every report.** `ledger reports --since` lists every report in the window, each item's in order,
 with what I said about it in between; without `--since` it still shows the latest report of open
 items. `--since` also takes `HH:MM` (today), as an events summary shows times.

@@ -919,9 +919,23 @@ opens the app, on the waiting cards unless it was left on another tab. The card 
 the Mac", though the items it speaks of can be answered on the phone.
 
 It is information only: no approval, no answer, no quote. Nothing reads `phone-notices.json` but the report, `bosun
-phone waiting` does not list it, and `bosun phone answer` finds no ask under its id. What cannot be read (no transcript,
-as for a Codex window, whose turn-end hook names none) counts as a window that waits, so no notice goes. Why a short
-approval got none is in the hook's log.
+phone waiting` does not list it, and `bosun phone answer` finds no ask under its id. What cannot be read counts as a
+window that waits, so no notice goes. Why a short approval got none is in the hook's log.
+
+Each agent's own record says what the window had last said before the prompt (`Profile.prompts`,
+task:2026-12-30/9rfxmr):
+
+- **Claude Code:** its last reply in the transcript the hook names, written before the hook ran.
+- **`agy`** (`lib/agy_said.py`): the last text it showed, or a question of its `ask_question` tool, before the prompt's
+  own record in the transcript. It goes by place, since `agy`'s times are whole seconds and an answer can carry the
+  prompt's. The hook runs as the prompt is given, so it waits up to 5 seconds for that record.
+- **Codex** (`codex_state.said_before`): everything it said since my message before, with the questions and messages of
+  its tools, since a question of its tool stays open while it works on. Codex reports a prompt only when its turn ends,
+  so the notice comes then, and everything is judged as of when I typed, by the time of the prompt's own record: a
+  proposal or decision put to me later does not count, and an item or decision of the window that changed since then
+  counts as one it held (it may have reported its item done in that very turn).
+
+A prompt whose own record is not found gets no notice.
 
 **Tests.** `tests/unit/test_ledger_activity.py` (the event, once, with its options; bosun's own),
 `tests/unit/test_phone_waiting.py` (both lists, at the Mac or on the phone, what is left out and why, a closed item

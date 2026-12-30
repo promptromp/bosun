@@ -92,6 +92,11 @@ row, so a row of the screen holds the conversation's text and then the sidebar's
 are read in the conversation's pane (screen_text.panes); read whole, a file's table beside the empty box was
 taken for typed text. A sidebar with the keys takes a paste in its search, and says so only at its foot
 (codex_keys_elsewhere).
+
+Seen in Codex 0.180.0 (two windows' session files, 2026-12-30; said_before): a message to Codex is an
+item_completed with a UserMessage, one of its own with an AgentMessage, and it also asks and tells through the
+tools request_user_input_async and send_message_to_user_async while its turn goes on. A scheduled heartbeat is
+a message wrapped in <heartbeat> (its source, not seen live), which who_said skips as it does every tag.
 """
 
 from __future__ import annotations
@@ -121,9 +126,12 @@ from agent_files import (
     Conversation,
     FailedTurn,
     Found,
+    GivenPrompt,
     LaunchSettings,
     Profile,
+    PromptReader,
     Recorded,
+    SaidBefore,
     Screen,
     TurnEnd,
     TurnReport,
@@ -905,6 +913,86 @@ def new_prompts(name: str, session_id: str, prompts: list[str]) -> list[str]:
     return prompts[seen:]
 
 
+# ---- what a prompt I typed answers (PromptReader) ------------------------------------------------
+
+SPOKEN = re.compile(rb'"(?:UserMessage|AgentMessage|request_user_input\w*|send_message_to_user\w*)"')
+QUESTION_TOOL = "request_user_input"  # and request_user_input_async, whose question stays open while I type
+MESSAGE_TOOL = "send_message_to_user"
+# an answer to a question, which Codex records as a message of mine
+QUESTION_REPLY = "<send_user_message_question_reply>"
+
+
+@dataclass(frozen=True)
+class Spoken:
+    """One thing said in a session, by me or to me."""
+
+    mine: bool
+    text: str
+    asked: bool = False  # Codex's question tool
+    at: datetime | None = None
+
+
+def told(call: Mapping[str, Any]) -> Spoken | None:
+    """What a tool call says to me, None for any other tool's."""
+    name = str(call.get("name"))
+    if not name.startswith((QUESTION_TOOL, MESSAGE_TOOL)):
+        return None
+    return Spoken(False, str(call.get("arguments") or ""), name.startswith(QUESTION_TOOL))
+
+
+def spoken(line: bytes) -> Spoken | None:
+    """What <line> of a session file says, None for any other record."""
+    if SPOKEN.search(line) is None:
+        return None
+    try:
+        entry = json.loads(line)
+        payload = entry["payload"]
+        if payload.get("type") == "function_call":
+            return told(payload)
+        item = payload["item"] if payload.get("type") == "item_completed" else {}
+        if item.get("type") not in ("UserMessage", "AgentMessage"):
+            return None
+        text = "".join(str(part.get("text") or "") for part in item["content"])
+        return Spoken(item["type"] == "UserMessage", text, at=datetime.fromisoformat(entry["timestamp"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def message_of(everything: Iterable[Spoken], text: str) -> Spoken | None:
+    """My newest message in <everything>, newest first, that is <text> and nothing more."""
+    return next((one for one in everything if one.mine and one.text.strip() == text), None)
+
+
+def since_mine(earlier: Iterable[Spoken]) -> list[Spoken]:
+    """What Codex said in <earlier>, newest first, back to my last message that is no answer to a question."""
+    said: list[Spoken] = []
+    for one in earlier:
+        if not one.mine:
+            said.append(one)
+        elif said and not one.text.startswith(QUESTION_REPLY):
+            break
+    return said
+
+
+def said_before(prompt: GivenPrompt) -> SaidBefore | None:
+    """What Codex had said before <prompt> (PromptReader.before): everything since my message before it, its
+    comments and questions too, since a question can stay open behind them. The prompt is found by its whole
+    text, the newest such message: Codex reports it only when its turn ends, after the replies to it. A
+    session file of 550 MB took 3 s to read through from its end; the hook reads in the background."""
+    rollout = rollout_of(prompt.session)
+    if rollout is None:
+        return None
+    try:
+        everything = (one for one in map(spoken, reversed_lines(rollout)) if one is not None)
+        given = message_of(everything, prompt.text.strip())
+        if given is None:
+            return None
+        said = since_mine(everything)
+    except OSError:
+        return None
+    return SaidBefore("\n".join(one.text for one in reversed(said)), any(one.asked for one in said), given.at)
+
+
 def take_lock(fd: int, wait: float) -> bool:
     """Whether <fd>'s file is locked, waiting up to <wait> seconds for the one holding it."""
     return run_locked.lock(fd, wait)
@@ -1107,6 +1195,7 @@ PROFILE = Profile(
     asks=codex_asks.READER,
     connectors="connectors_codex",
     plugins="connectors_codex",
+    prompts=PromptReader(said_before),
     turn_end=TurnEnd(turn_report, remember, legacy_event="codex-turn-end"),
 )
 
