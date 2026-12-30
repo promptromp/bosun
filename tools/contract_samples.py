@@ -56,6 +56,7 @@ from phone_report import (
     ComposedFacts,
     DecisionFacts,
     ExitFacts,
+    NoticeFacts,
     PhoneFacts,
     ProposalFacts,
     SettledFacts,
@@ -730,6 +731,16 @@ UNLOCK_FACTS = replace(
 )
 
 
+# The sample's Mac with an approval typed in a window that waited for nothing (docs/design/phone-relay.md, "An
+# approval in the wrong window"): a dialog too.
+NOTICE_FACTS = replace(
+    SAMPLE_FACTS,
+    window="orchestrator",
+    windows=(),
+    notices=(NoticeFacts("session-b:prompt-1", "acme-api", "Approved all", 9, _at("09:20:00")),),
+)
+
+
 # The sample's Mac with what I composed on the phone: an item handed to a window, with its PR and a thread,
 # and one that reached the Mac late, waiting on my Approve (docs/design/phone-relay.md, "Compose on the
 # phone").
@@ -817,6 +828,7 @@ def phone_samples() -> dict[str, Any]:
         "phone-report-decision.json": phone_report.report(DECISION_FACTS),
         "phone-report-compose.json": phone_report.report(COMPOSE_FACTS),
         "phone-report-unlock.json": phone_report.report(UNLOCK_FACTS),
+        "phone-report-notice.json": phone_report.report(NOTICE_FACTS),
     }
 
 

@@ -897,6 +897,32 @@ waits. It is listed by the last reading `bosun events` made (the report reads no
 is none), from the first locked one after the approval until the Mac is unlocked. No later lock lists it again. A phone
 app from before it shows it as any dialog, so it needs no new build.
 
+**An approval in the wrong window** (task:2026-12-30/cda0am, `lib/misplaced_approval.py`). "Approved all", meant for the
+orchestrator's list, was typed in a repo window that waited for nothing. It approved nothing there, as it should, and
+nine items waited on with nobody saying so. The prompt hook now keeps a notice (`phone-notices.json`) when all three
+hold:
+
+1. I typed the prompt, and all of it is a short approval: only words such as "approved", "yes", "to", "all", "both", "re"
+   and "item", and numbers, with an "approved" among them, or a "yes" that says to what ("yes to all"). A plain "yes" or
+   "go ahead" is left out: it nearly always answers the window it is typed in. There was no approval word matching to
+   reuse: whether my words say yes is the orchestrator's judgment, and `lib/approval_words.py` has no word list on
+   purpose. This list decides only whether the phone tells me something.
+2. The window waits for no word of mine: it holds no ledger item, has no decision of its own open, no prompt or held
+   command waits in it, and its last reply asks for nothing. A reply asks when it has a question mark outside code and
+   addresses, or speaks of an approval or "your go" ("ready to merge on your approval").
+3. At least one proposal or decision waits, counted as the phone's cards are.
+
+The report then sends one ask: kind `dialog`, category `ASK_AT_MAC`, id `notice:<window>:<version>` with the prompt's id
+in the version, so one notification per prompt, never held while the Mac is in use. It is listed until one of the items
+it counted waits no more, at most a day. A phone app from before it shows it as any dialog: tapping the notification
+opens the app, on the waiting cards unless it was left on another tab. The card has the dialog's label, "Needs you at
+the Mac", though the items it speaks of can be answered on the phone.
+
+It is information only: no approval, no answer, no quote. Nothing reads `phone-notices.json` but the report, `bosun
+phone waiting` does not list it, and `bosun phone answer` finds no ask under its id. What cannot be read (no transcript,
+as for a Codex window, whose turn-end hook names none) counts as a window that waits, so no notice goes. Why a short
+approval got none is in the hook's log.
+
 **Tests.** `tests/unit/test_ledger_activity.py` (the event, once, with its options; bosun's own),
 `tests/unit/test_phone_waiting.py` (both lists, at the Mac or on the phone, what is left out and why, a closed item
 in neither), the smoke sections `phone-report` and `context`, and `tests/llm/cases.py` E5b (a decision line listed,

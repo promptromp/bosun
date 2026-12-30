@@ -12,7 +12,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from agent_files import Ask
-from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment, decision_id, proposal_id, unlock_id
+from phone_ids import (
+    DEPLOYMENT_MAX,
+    ask_id,
+    clean_deployment,
+    decision_id,
+    notice_id,
+    proposal_id,
+    unlock_id,
+)
 
 
 CONTRACT = 1
@@ -61,6 +69,10 @@ AT_MAC_CATEGORY = "ASK_AT_MAC"
 # shows as something only the Mac can do.
 UNLOCK_KIND = "dialog"
 UNLOCK_EFFECT = "Unlock the Mac: the orchestrator is then told at once, and hands the approved step over."
+# An approval I typed in a window that waits for nothing (lib/misplaced_approval.py): a dialog too. It asks
+# nothing, so no answer goes with it.
+NOTICE_KIND = "dialog"
+NOTICE_TITLE = "Approval in the wrong window"
 # A decision (lib/decisions.py): a choice the phone already shows with its buttons, its recommended option
 # starred when it has one, and my own words (voice or typed) for an answer of my own.
 DECISION_KIND = "question"
@@ -150,6 +162,17 @@ class UnlockFacts:
 
 
 @dataclass(frozen=True)
+class NoticeFacts:
+    """An approval I typed in a window that waits for nothing (lib/misplaced_approval.py)."""
+
+    key: str  # the prompt's own, so that one prompt is one notice
+    window: str  # where I typed it
+    words: str  # the whole prompt
+    count: int  # how many proposals and decisions waited then, and wait still
+    at: datetime
+
+
+@dataclass(frozen=True)
 class ThreadFacts:
     """One line of a composed item's thread: the orchestrator's reply, or mine from the phone (redacted)."""
 
@@ -229,6 +252,7 @@ class PhoneFacts:
     settled: tuple[SettledFacts, ...] | None = None  # None: not read (the report leaves `settled` out)
     exits: tuple[ExitFacts, ...] = ()
     unlocks: tuple[UnlockFacts, ...] = ()
+    notices: tuple[NoticeFacts, ...] = ()
 
 
 def _aware(moment: datetime) -> datetime:
@@ -564,11 +588,37 @@ def _unlock(facts: PhoneFacts, unlock: UnlockFacts) -> tuple[datetime, dict[str,
     return since, entry
 
 
+def _notice(facts: PhoneFacts, notice: NoticeFacts) -> tuple[datetime, dict[str, Any]]:
+    """An approval that landed in the wrong window, said once and at once: never held for the Mac being in
+    use, since I have just typed there, thinking that I approved."""
+    since = _aware(notice.at)
+    many = f"{notice.count} items still wait: answer them"
+    waits = f"{'1 item still waits: answer it' if notice.count == 1 else many} here or in the orchestrator."
+    entry: dict[str, Any] = {
+        "id": notice_id(notice.window, notice.key),
+        "window": facts.window or "orchestrator",
+        "kind": NOTICE_KIND,
+        "title": NOTICE_TITLE,
+        "body": f'Your "{notice.words}" went to the {notice.window} window and approved nothing. {waits}',
+        "options": [],
+        "recommended": None,
+        "takesText": False,
+        "effect": f"It approved nothing. {waits}",
+        "category": AT_MAC_CATEGORY,
+        "variant": "active",
+        "since": _time(since),
+        "held": False,
+        "heldUntil": None,
+    }
+    return since, entry
+
+
 def _asks(facts: PhoneFacts) -> list[dict[str, Any]]:
     found = [_ask(facts, w, w.ask) for w in facts.windows if w.ask is not None]
     found += [_proposal(facts, p) for p in facts.proposals]
     found += [_decision(facts, d) for d in facts.decisions]
     found += [_unlock(facts, u) for u in facts.unlocks]
+    found += [_notice(facts, n) for n in facts.notices]
     # longest wait first, then by window and id: the same state is the same report, whatever the order
     return [entry for _, entry in sorted(found, key=lambda pair: (pair[0], pair[1]["window"], pair[1]["id"]))]
 

@@ -155,6 +155,7 @@ none lib/morning_setup.py
 none lib/log_errors.py
 none lib/stuck_items.py
 none lib/told_to_wait.py
+none lib/misplaced_approval.py
 none libexec/bosun-impact
 none libexec/bosun-my-prs
 none libexec/bosun-orphans

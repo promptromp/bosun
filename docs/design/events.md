@@ -60,6 +60,9 @@ which also fire the hook). Readers: `ledger said [<id>] [--window W] [--since T]
 (`derived.user_said`) and `ledger reports --since`. The transcript side is fixed too:
 `claude_state.user_prompts()` returns typed and queued prompts, and learning's digest uses it.
 
+An approval typed in a window that waits for none is recorded the same way, on no item, and the phone says that it
+approved nothing ([phone-relay.md](phone-relay.md), "An approval in the wrong window").
+
 **Every report.** `ledger reports --since` lists every report in the window, each item's in order,
 with what I said about it in between; without `--since` it still shows the latest report of open
 items. `--since` also takes `HH:MM` (today), as an events summary shows times.

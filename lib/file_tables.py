@@ -74,6 +74,9 @@ STATE_FILES = (
     (".phone-sent.json.*", WORKING),
     ("phone-typed.json", WORKING),
     (".phone-typed.json.*", WORKING),
+    # approvals I typed in a window that waited for nothing, which the phone says (lib/misplaced_approval.py)
+    ("phone-notices.json", WORKING),
+    ("phone-notices.json.tmp", WORKING),
     ("phone-answer.lock", WORKING),  # one `bosun phone answer` at a time, Mac-wide
     ("phone-words.json", WORKING),  # my prompts that answered a window's ask (phone allow|deny|pick)
     (".phone-words.json.*", WORKING),
