@@ -25,7 +25,8 @@
 #   gallery  gen, then a picture of every screen in the stress fixture (GalleryUITests): the iPhone SE at both
 #            text sizes, light and dark, the iPad full screen and in its narrow column, the clock at 9:41; then
 #            one page of them (tools/phone_gallery.py) at .build/gallery/<UTC time>/gallery.html, whose path it
-#            prints last. About 25 minutes
+#            prints last. About 25 minutes; exit 1, with the page made, when a picture failed or is not in the
+#            appearance its name says (a dark one that is light)
 #   icons    the app icons, the knot glyph and the launch screen again from docs/assets/logo.png (tools/phone_icons.py)
 #   ci       gen, then the app and its UI tests compiled for the Simulator (build-for-testing, not run), checked
 #            to name no iCloud container (sim, uitest and ci build without one), then mac
@@ -215,8 +216,8 @@ gallery() {
   layout_run "$pad" "" ipad "$folder" GalleryUITests/testDefaultLight GalleryUITests/testDefaultDark || status=1
   layout_run "$pad" "$NARROW" ipad-narrow "$folder" GalleryUITests/testDefaultLight \
     GalleryUITests/testLargestLight || status=1
-  [ "$status" -eq 0 ] || echo "phone/build.sh: some pictures failed; the page has the others" >&2
   (cd "$PHONE_DIR/.." && uv run python tools/phone_gallery.py "$folder") || die "cannot make the gallery page"
+  [ "$status" -eq 0 ] || die "some pictures failed or are not in their appearance (above); the page has what was taken"
 }
 
 build_number() {

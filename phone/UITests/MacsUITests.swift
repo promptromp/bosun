@@ -4,27 +4,20 @@ import XCTest
 
 @MainActor
 final class MacsUITests: XCTestCase {
-  override func setUp() {
-    continueAfterFailure = false
-    XCUIDevice.shared.appearance = .light
-  }
+  override func setUp() { continueAfterFailure = false }
 
-  override func tearDown() {
-    XCUIDevice.shared.appearance = .light
-  }
+  /// What the app is launched in and every picture is checked for: light until a test calls `dark()`.
+  private var shade = Shade.light
 
   private static let big = [
     "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
   ]
 
-  private func dark() {
-    XCUIDevice.shared.appearance = .dark
-    XCTAssertEqual(XCUIDevice.shared.appearance, .dark)
-  }
+  private func dark() { shade = .dark }
 
   private func launch(_ extra: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunTab", "macs"] + extra
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "macs"] + extra + shade.arguments
     app.launch()
     return app
   }
@@ -53,6 +46,7 @@ final class MacsUITests: XCTestCase {
       try? screenshot.pngRepresentation.write(
         to: URL(fileURLWithPath: dir).appendingPathComponent("task-12-\(name)-\(variant).png"))
     }
+    assertShade(shade, screenshot, "\(name)-\(variant)")
   }
 
   private func scrollShots(_ app: XCUIApplication, _ name: String, _ variant: String, pages: Int) {

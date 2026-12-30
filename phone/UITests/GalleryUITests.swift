@@ -1,14 +1,13 @@
 // The gallery (docs/design/phone-layout.md): a picture of every screen of `LayoutScreens` in the stress fixture,
 // page by page, at the default and the largest text size, light and dark. `phone/build.sh gallery` runs it on the
 // iPhone SE and an iPad (full and narrow) and makes one page of them; each picture goes to BOSUN_GALLERY_DIR
-// (TEST_RUNNER_ prefix) as <BOSUN_GALLERY_LABEL>-<size>-<appearance>-<screen>-<page>.png.
+// (TEST_RUNNER_ prefix) as <BOSUN_GALLERY_LABEL>-<size>-<appearance>-<screen>-<page>.png. A picture that isn't in its
+// appearance fails the test (`Shade`).
 import XCTest
 
 @MainActor
 final class GalleryUITests: XCTestCase {
   override func setUp() { continueAfterFailure = true }
-
-  override func tearDown() { XCUIDevice.shared.appearance = .light }
 
   func testDefaultLight() throws { try pictures(size: LayoutScreens.standard, "default", .light) }
   func testDefaultDark() throws { try pictures(size: LayoutScreens.standard, "default", .dark) }
@@ -25,18 +24,17 @@ final class GalleryUITests: XCTestCase {
     return label.isEmpty ? "phone" : label
   }
 
-  private func pictures(size: [String], _ sizeName: String, _ appearance: XCUIDevice.Appearance) throws {
+  private func pictures(size: [String], _ sizeName: String, _ shade: Shade) throws {
     // Not asked for (a plain uitest run): the gallery is `phone/build.sh gallery`'s, about ten minutes a device.
     guard let folder else { throw XCTSkip("BOSUN_GALLERY_DIR is not set") }
-    XCUIDevice.shared.appearance = appearance
-    let shade = appearance == .dark ? "dark" : "light"
     for screen in LayoutScreens.all {
-      let run = LayoutRun.launch(screen, size: size)
+      let run = LayoutRun.launch(screen, size: size, shade: shade)
       run.pages(limit: screen.pages) { page, atFoot in
         guard !atFoot else { return }
-        let png = XCUIScreen.main.screenshot().pngRepresentation
-        let name = "\(label)-\(sizeName)-\(shade)-\(screen.name)-\(page).png"
-        try? png.write(to: folder.appendingPathComponent(name))
+        let picture = XCUIScreen.main.screenshot()
+        let name = "\(label)-\(sizeName)-\(shade.rawValue)-\(screen.name)-\(page).png"
+        try? picture.pngRepresentation.write(to: folder.appendingPathComponent(name))
+        assertShade(shade, picture, name)
       }
       run.app.terminate()
     }
