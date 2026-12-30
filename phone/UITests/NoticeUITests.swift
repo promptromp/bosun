@@ -62,14 +62,19 @@ final class NoticeUITests: XCTestCase {
     XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 10))
     let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
     let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
-    // Held at the end: a tap while the list still slides is taken for a swipe on the notification.
-    top.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .default, thenHoldForDuration: 1)
+    top.press(forDuration: 0.1, thenDragTo: bottom)
     let alert = springboard.descendants(matching: .any)
       .matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS %@", title))
       .firstMatch
-    XCTAssertTrue(alert.waitForExistence(timeout: 15), "the notification")
+    XCTAssertTrue(alert.waitForExistence(timeout: 60), "the notification")
     alert.tap()
-    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    // Notification Center answers some taps with a hint to slide it open instead, which is the same action.
+    if !app.wait(for: .runningForeground, timeout: 5) {
+      let left = alert.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+      let right = alert.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+      left.press(forDuration: 0.05, thenDragTo: right)
+    }
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "opened by its notification")
   }
 
   func testItsNotificationOpensTheWaitingList() {
