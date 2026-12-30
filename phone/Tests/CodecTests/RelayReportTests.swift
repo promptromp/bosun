@@ -116,6 +116,26 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(record.title, "Unlock the Mac: TestFlight build 38")
   }
 
+  /// An approval typed in a window that waited for nothing (Fixtures/phone-report-notice.json) is a dialog too: a
+  /// card that says so, sent at once, with nothing to answer.
+  func testTheNoticeSampleIsADialogSentAtOnce() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(forResource: "Fixtures/phone-report-notice", withExtension: "json"))
+    let report = try RelayReport.decode(Data(contentsOf: url))
+    XCTAssertEqual(report.asks.count, 1)
+    let notice = try XCTUnwrap(report.asks.first)
+    XCTAssertTrue(notice.id.hasPrefix("notice:"))
+    XCTAssertFalse(notice.held)
+    XCTAssertFalse(notice.takesText)
+    let record = notice.record(deployment: "acme-laptop")
+    XCTAssertEqual(record.category, AskCategory.atMac)
+    XCTAssertEqual(record.options, [])
+    XCTAssertEqual(record.title, "Approval in the wrong window")
+    XCTAssertEqual(
+      record.effect,
+      "It approved nothing. 9 items still wait: answer them here or in the orchestrator.")
+  }
+
   func testDialogRecordHasNoButtons() throws {
     let dialog = try ask(
       ["kind": "dialog", "options": ["A", "B"], "category": "ASK_CHOICE", "recommended": 1])

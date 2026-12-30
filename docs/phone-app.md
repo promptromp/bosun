@@ -138,6 +138,12 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - "Unlock the Mac: ...": a step you approved that needs the Mac unlocked, such as a TestFlight upload. It comes once per
   approval, with [events](events.md) on, and goes when you unlock the Mac; the orchestrator then hands the step over.
 
+**"Approval in the wrong window".** You typed "approved all" (or "yes to all", "1 and 3 approved") in a repo window that
+waited for nothing, while proposals or decisions waited for you. It approved nothing: words typed in a repo window never
+do. The phone says so once, with how many still wait; answer them here or in the orchestrator's window. The notice goes
+once one of them is answered, or after a day. It needs [events](events.md) on, and works for Claude Code windows. Its
+card says "Needs you at the Mac", but there is nothing to do there.
+
 **The orchestrator's proposals.** Some proposals you can approve from the phone: a task to accept, a plan on a task
 already accepted ("Approve plan", such as a pre-approval of work to come), a learning change that messages no one,
 and `gh pr ready` or `gh pr merge` on your own PR. Each comes as a request whose title leads with the action ("Merge

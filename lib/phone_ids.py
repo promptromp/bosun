@@ -105,5 +105,15 @@ def unlock_id(item_id: str, approved: str) -> str:
     return f"{UNLOCK_PREFIX}:{_safe(item_id, limit=_PART_MAX_BYTES)}:{digest}"
 
 
+NOTICE_PREFIX = "notice"
+
+
+def notice_id(window: str, key: str) -> str:
+    """`notice:<window>:<version>`: one per prompt I typed (<key>), so that it notifies once. Nothing answers
+    it, so nothing here reads one back."""
+    digest = hashlib.sha256(key.encode()).hexdigest()[:_VERSION_LENGTH]
+    return f"{NOTICE_PREFIX}:{_safe(window, limit=_PART_MAX_BYTES)}:{digest}"
+
+
 def is_decision_id(text: str) -> bool:
     return text.startswith(f"{DECISION_PREFIX}:")

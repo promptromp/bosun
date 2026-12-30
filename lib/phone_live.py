@@ -46,6 +46,7 @@ import console_data
 import console_ledger
 import events
 import install_paths
+import misplaced_approval
 import pane_input
 import phone_answer
 import phone_compose
@@ -596,6 +597,7 @@ def facts(
         settled=settled_facts(state_dir, items, sending, now),
         exits=exit_facts(entries),
         unlocks=unlock_facts(state_dir, items),
+        notices=misplaced_approval.current(state_dir, misplaced_approval.waiting(items), now),
     )
 
 

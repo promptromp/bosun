@@ -303,6 +303,7 @@ class PhoneReportSampleTest(unittest.TestCase):
                     "phone-report-command.json",
                     "phone-report-compose.json",
                     "phone-report-decision.json",
+                    "phone-report-notice.json",
                     "phone-report-proposal.json",
                     "phone-report-unlock.json",
                     "phone-report.json",

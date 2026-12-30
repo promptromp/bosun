@@ -1,0 +1,51 @@
+{
+  "asks": [
+    {
+      "body": "Your \"Approved all\" went to the acme-api window and approved nothing. 9 items still wait: answer them here or in the orchestrator.",
+      "category": "ASK_AT_MAC",
+      "effect": "It approved nothing. 9 items still wait: answer them here or in the orchestrator.",
+      "held": false,
+      "heldUntil": null,
+      "id": "notice:acme-api:3752e5471b0c7751",
+      "kind": "dialog",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:20:00Z",
+      "takesText": false,
+      "title": "Approval in the wrong window",
+      "variant": "active",
+      "window": "orchestrator"
+    }
+  ],
+  "contract": 1,
+  "mac": {
+    "id": "acme-laptop",
+    "name": "acme-laptop",
+    "status": {
+      "activity": [
+        {
+          "doing": "agent exited 10:12 (status 0)",
+          "since": "2026-12-04T09:12:00Z",
+          "state": "exited",
+          "window": "acme-tools"
+        }
+      ],
+      "agents": [],
+      "bosunVersion": "2026.12.1",
+      "name": "Acme laptop",
+      "running": true,
+      "schedule": {
+        "awakeUntil": "18:00",
+        "days": "MTWRF",
+        "start": "09:00",
+        "startAtLogin": true
+      },
+      "since": "2026-12-04T08:00:00Z",
+      "version": 1,
+      "windows": []
+    }
+  },
+  "watch": [
+    "/Users/me/.local/state/bosun/signals"
+  ]
+}

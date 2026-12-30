@@ -2801,7 +2801,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_waiting.py,lib/phone_diagnostics.py,lib/agy_hold.py,lib/phone_words.py,lib/phone_words_live.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_waiting.py,lib/misplaced_approval.py,lib/hook.py,libexec/bosun-hook,lib/phone_diagnostics.py,lib/agy_hold.py,lib/phone_words.py,lib/phone_words_live.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2899,6 +2899,17 @@ check "... and leaves the report" jq -e --arg d "$decision_id" '[.asks[] | selec
 check "... phone waiting then lists it as decided, not on the phone" bash -c '
   BOSUN_STATE_DIR="$2" "$1" phone waiting | sed -n "/^In the ledger, not on my phone/,\$p" | grep -qF -- "- $3: decided (6b: once), not yet applied"' \
   _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_id"
+# An approval typed in a repo window that waits for nothing: the phone says so, and nothing is approved.
+pp ledger propose 'mypr:acme/web#9' --run "gh pr ready 9" >/dev/null 2>&1 || true
+jq '.items' "$WORK/phone-proposal-state/ledger.json" >"$WORK/before-notice.json"
+check "an approval in a window that waits for nothing is a notice on the phone, sent at once" bash -c '
+  payload="$(jq -nc --arg t "$3/no-reply-yet.jsonl" "{hook_event_name: \"UserPromptSubmit\", session_id: \"s-9\", prompt_id: \"p-9\", transcript_path: \$t, prompt: \"Approved all\"}")"
+  BOSUN_STATE_DIR="$2" BOSUN_HOOK_SYNC=1 BOSUN_EVENTS_ENABLED=1 "$1" hook user-prompt --window exporter <<<"$payload" &&
+    BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone report --json </dev/null | jq -e "[.asks[] | select(.id | startswith(\"notice:\"))]
+      | length == 1 and (.[0] | .kind == \"dialog\" and .held == false and .options == [] and (.body | test(
+        \"^Your .Approved all. went to the exporter window and approved nothing[.] [0-9]+ items? still waits?: answer (it|them) here or in the orchestrator[.]$\")))" >/dev/null' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$WORK"
+check "... and approves nothing: every item is as it was" bash -c 'diff <(jq ".items" "$1") "$2"' _ "$WORK/phone-proposal-state/ledger.json" "$WORK/before-notice.json"
 # Compose on the phone (bosun phone compose, the relay's): a task filed and accepted by bosun, a reply, the thread.
 check "compose files a task accepted on the phone, its words the ask, in one JSON object" bash -c '
   out="$(printf "%s" "{\"text\":\"Find why the nightly export fails on large files.\",\"hint\":\"task\",\"project\":\"acme-web\"}" |

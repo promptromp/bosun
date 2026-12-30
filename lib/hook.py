@@ -26,6 +26,9 @@ there. A message I sent from the phone through the relay (on events' phone list)
 mine and are skipped, and so is a prompt the session scheduled for itself (CronCreate, ScheduleWakeup), told
 by its whole text being that of the call that scheduled it.
 
+A short approval I type in a window that waits for none ("Approved all", meant for the orchestrator) approves
+nothing; the phone then says so once (lib/misplaced_approval.py).
+
 It never blocks or changes the prompt: it reads the JSON, forks, and the parent exits 0 at once;
 the child does the work and logs what it did (errors as ERROR lines, which the watchdog reports)
 to $BOSUN_LOG_DIR/hook-YYYY-MM-DD.log. BOSUN_HOOK_SYNC=1 works in the foreground (tests). A write
@@ -54,6 +57,7 @@ import adoption
 import claude_state
 import events
 import ledger
+import misplaced_approval
 import update_gate
 from agent_files import AgentHooks, TurnEnd, TurnReport
 from agent_state import AGENTS
@@ -118,9 +122,38 @@ def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str
         # noted again at delivery: a message queued for hours keeps its entry as long as a quote looks back
         events.note_phone(state_dir, window, text, now)
     entry = ledger.add_user_said(window, text, str(payload.get("session_id") or ""), via)
+    misplaced = "" if via else wrong_window(window, payload, entry, now, env)
+    return said_line(window, entry, misplaced)
+
+
+def said_line(window: str, entry: Mapping[str, Any], misplaced: str) -> str:
+    """The log's line for a recorded prompt: on what, and <misplaced>, what wrong_window did."""
     on = ", ".join(entry["items"]) or "no item (the window holds none)"
-    tag = " (from the phone)" if via else ""
-    return f"user-said in {window}{tag} recorded on {on}"
+    tag = " (from the phone)" if entry.get("via") == "phone" else ""
+    return f"user-said in {window}{tag} recorded on {on}" + (f"; {misplaced}" if misplaced else "")
+
+
+def wrong_window(
+    window: str, payload: Mapping[str, Any], entry: Mapping[str, Any], now: datetime, env: Mapping[str, str]
+) -> str:
+    """Tell me on the phone when what I typed, recorded as <entry>, is an approval in a window that waits for
+    none (lib/misplaced_approval.py). What it did; a failure is a line in the log, never the record's."""
+    typed = misplaced_approval.Typed(
+        window=window,
+        text=str(payload.get("prompt") or ""),
+        session=str(payload.get("session_id") or ""),
+        prompt=str(payload.get("prompt_id") or ""),
+        transcript=str(payload.get("transcript_path") or ""),
+        at=now,
+    )
+    try:
+        with ledger.locked_ledger(write=False) as data:
+            items = list(data["items"].values())
+        holds = bool(entry["items"] or entry["also_held"])
+        return misplaced_approval.consider(ledger.STORE.state_dir, typed, items, holds)
+    except (OSError, ValueError, KeyError, TypeError, ledger.LedgerError) as exc:
+        log(env, f"ERROR: no check for an approval in the wrong window, in {window}: {exc}")
+        return ""
 
 
 def turn_end(

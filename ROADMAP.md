@@ -292,6 +292,11 @@ minutes on, one `[bosun events]` line per failed turn now names the window, the 
 asks it to check what is done and carry on, and **Stuck** shows the same line (`lib/failed_turns.py`). Nothing is sent
 again by itself. Open: `agy`, whose records we have not seen such an error in.
 
+**Done (2026-12-30): an approval typed in the wrong window is said on the phone.** "Approved all" in a repo window that
+waits for nothing approves nothing, and nine items once waited on unnoticed. The prompt hook now has the phone say so
+once, with how many wait (`lib/misplaced_approval.py`, [docs/design/phone-relay.md](docs/design/phone-relay.md)). Next:
+a card of its own in the iPhone app, which shows it as "Needs you at the Mac" today.
+
 **Done (2026-12-29): an approved step that needs the Mac unlocked goes at the unlock.** A TestFlight upload approved
 from the phone waited 16 hours, because nothing told the orchestrator that the Mac was unlocked
 (learn:2026-12-28/p8bhnb). `bosun ledger propose --needs-unlocked-mac` marks such a step; while one waits, `bosun
