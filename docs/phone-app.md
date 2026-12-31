@@ -143,8 +143,10 @@ waited for nothing, while proposals or decisions waited for you. It approved not
 do. The phone says so once, with how many still wait; answer them here or in the orchestrator's window. The notice goes
 once one of them is answered, or after a day. It needs [events](events.md) on. For a Codex window it comes when the
 turn that got your words ends, because Codex reports them only then. Its card says "For your information" and has
-nothing to answer; a tap on its notification opens the Waiting list. (An app from before this shows the card as "Needs
-you at the Mac", though there is nothing to do there.)
+nothing to answer; a tap on its notification opens the Waiting list. It never stands in the way of a request you
+can answer: Siri and the Lock Screen card go to the newest of those, and to the notice only when there is none. In
+History it reads "no longer needed". (An app from before this shows the card as "Needs you at the Mac", though there
+is nothing to do there.)
 
 **The orchestrator's proposals.** Some proposals you can approve from the phone: a task to accept, a plan on a task
 already accepted ("Approve plan", such as a pre-approval of work to come), a learning change that messages no one,

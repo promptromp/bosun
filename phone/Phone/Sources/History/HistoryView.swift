@@ -2,9 +2,11 @@
 import SwiftUI
 
 enum HistoryText {
-  /// The pill: `<answer> · <via label>`, "dismissed", "closed on <Mac>" or "expired".
-  static func pill(_ outcome: Outcome, macs: [MacRecord]) -> String {
-    switch outcome {
+  /// The pill: `<answer> · <via label>`, "dismissed", "closed on <Mac>" or "expired"; a notice's own words
+  /// (`Notice.outcome`).
+  static func pill(_ entry: HistoryEntry, macs: [MacRecord]) -> String {
+    if let words = Notice.outcome(entry.askId, entry.outcome) { return words }
+    switch entry.outcome {
     case .answered(let text, let via): return "\(text) · \(ViaLabel.text(via))"
     case .dismissed: return "dismissed"
     case .closedOnMac(let deployment): return "closed on \(MacName.text(deployment, macs: macs))"
@@ -20,14 +22,14 @@ enum HistoryText {
 }
 
 struct OutcomePill: View {
-  let outcome: Outcome
+  let entry: HistoryEntry
   let macs: [MacRecord]
   /// Names the pill in the layout checks' report: the request's id.
   let auditId: String
 
   var body: some View {
-    let answered = outcome.isAnswered
-    let words = HistoryText.pill(outcome, macs: macs)
+    let answered = entry.outcome.isAnswered
+    let words = HistoryText.pill(entry, macs: macs)
     Pill(
       words: words, text: answered ? Color.accentColor : Color.secondary,
       ground: answered ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.15),
@@ -108,7 +110,7 @@ struct HistoryView: View {
       Text(HistoryText.sender(entry, macs: model.macs)).font(.subheadline.weight(.semibold))
       Text(entry.at, style: .time).font(.caption).foregroundStyle(.secondary)
       Text(entry.title).font(.body)
-      OutcomePill(outcome: entry.outcome, macs: model.macs, auditId: entry.askId).accessibilityIdentifier(
+      OutcomePill(entry: entry, macs: model.macs, auditId: entry.askId).accessibilityIdentifier(
         "pill-\(entry.askId)")
       if let missed {
         Label(missed, systemImage: "exclamationmark.triangle")
@@ -151,7 +153,7 @@ struct ReadOnlyRequestView: View {
         }
       }
       Section("Outcome") {
-        OutcomePill(outcome: entry.outcome, macs: macs, auditId: "page-\(entry.askId)")
+        OutcomePill(entry: entry, macs: macs, auditId: "page-\(entry.askId)")
           .accessibilityIdentifier("page-pill")
         if case .answered(let text, let via) = entry.outcome {
           LabeledContent("Answer", value: text)

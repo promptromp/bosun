@@ -46,7 +46,7 @@ final class PhoneModel: ObservableObject {
 
   init() {
     // The demo folder is fresh at each launch: seed its History once.
-    if demo, !DemoLaunch.empty { HistoryStore.seedIfAbsent(DemoData.history(now: Date())) }
+    if demo, !DemoLaunch.empty { HistoryStore.seedIfAbsent(Self.demoHistory(now: Date())) }
     if demo, let seeded = DemoLaunch.appearance { AppearanceStore.save(seeded) }
     appearance = AppearanceStore.load()
   }

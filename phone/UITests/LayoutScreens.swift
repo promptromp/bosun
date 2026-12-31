@@ -59,6 +59,8 @@ enum LayoutScreens {
       args: ["-bosunTab", "waiting", "-bosunDemoNotice", "-bosunOpen", "notice:acme-api:3752e5471b0c7751"]),
     LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
     LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
+    // A closed notice among the rest (task:2026-12-30/09rm3v).
+    LayoutScreen(name: "history-notice", args: ["-bosunTab", "history", "-bosunDemoNotice"], pages: 1),
     LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),
     LayoutScreen(name: "mac", args: ["-bosunTab", "macs", "-bosunOpenMac", "Home"], pages: 4),
     LayoutScreen(

@@ -101,15 +101,25 @@ struct CardState: Codable, Hashable, Sendable {
     case same
     /// A different ask, older than the one shown.
     case older
+    /// A notice, while a request the phone can answer waits: the card stays with that one.
+    case notice
   }
 
   /// Whether an Ask should replace what the card shows: a different ask that is not
   /// older than the one shown (two paths may deliver the same push, in either order).
-  func decide(_ ask: Ask) -> ShowDecision {
-    if state == .idle { return .show }
-    if ask.askId == askId { return .same }
+  /// A notice does so only when no request the phone can answer waits, on the card or in `known` (needed for a
+  /// notice only), and gives way to one that comes later (`NewestRequest`). `ownWaits`: false when the card's own
+  /// request has left Waiting and the card doesn't say so yet.
+  func decide(_ ask: Ask, known: [Ask] = [], ownWaits: Bool = true) -> ShowDecision {
+    if state != .idle, ask.askId == askId { return .same }
+    let others = known + (ownWaits ? own : [])
+    if ask.isNotice, NewestRequest.pick(others + [ask])?.askId != ask.askId { return .notice }
+    if state == .idle || (state == .waiting && Notice.isNotice(askId) && ask.takesAnswer) { return .show }
     return ask.sentAt >= sentAt ? .show : .older
   }
+
+  /// The card's own request while it waits, for the pick among it and the others: `known` may lack it.
+  var own: [Ask] { state == .waiting ? [ask].compactMap { $0 } : [] }
 
   /// The Ask the card stands for, for the app's answer screen.
   var ask: Ask? {
@@ -202,29 +212,6 @@ struct CardSwitches: Codable, Equatable, Sendable {
   }
 }
 
-/// The card coming back on its own, with the app in the foreground (the only time an app may start one without an
-/// App Intent; a background start would need push-to-start, which CloudKit cannot send). iOS doesn't say whether a
-/// card ended because it was swiped away or expired, so the phone keeps what every card has shown through (the newest
-/// request's time) and a swipe means "not now": a card starts again only for a request sent after that.
-enum CardResume {
-  /// The request a card starts with on its own: the newest waiting one, when it was sent after `shownThrough`, the
-  /// setting is on and no card is live. `known` is the waiting set (`WaitingSet.shown`). nil: no card.
-  static func ask(on: Bool, cardLive: Bool, known: [Ask], shownThrough: Date?) -> Ask? {
-    // A request whose answer waits to be sent (`Ask.unsent`) waits on no one: no card starts for it.
-    let waiting = known.filter { $0.unsent == nil }
-    guard on, !cardLive, let newest = waiting.max(by: { $0.sentAt < $1.sentAt }) else { return nil }
-    guard let shownThrough else { return newest }
-    return newest.sentAt > shownThrough ? newest : nil
-  }
-
-  /// What cards have shown through once one shows `state`: its request's time, never earlier than before. An idle
-  /// card shows no request.
-  static func through(_ current: Date?, after state: CardState) -> Date? {
-    guard state.state != .idle else { return current }
-    return max(current ?? .distantPast, state.sentAt)
-  }
-}
-
 // MARK: - A build 9 card's state (no options) and a build 47 one (no `more`) still decode
 
 extension CardState {
@@ -270,13 +257,18 @@ enum CardFreshness {
 
   /// `known`: the asks this phone knows (cache and CloudKit). `sameDeployment`: only a
   /// newer ask from the card's own deployment counts (a button press); otherwise any
-  /// deployment's (a refresh). An idle card takes the newest known ask.
+  /// deployment's (a refresh). An idle card takes the newest known ask. Newest is `NewestRequest`'s: a notice never
+  /// overtakes a request the phone can answer, the card's own included, and a card at the Mac (a notice's too) gives
+  /// way to an older one that takes an answer when a notice is the newest.
   static func check(_ card: CardState, known: [Ask], answered: Set<String>, sameDeployment: Bool) -> Verdict {
-    let newer = known.filter { ask in
-      ask.askId != card.askId && (!sameDeployment || ask.deployment == card.deployment)
-        && (card.state == .idle || ask.sentAt > card.sentAt)
+    let others = known.filter { !sameDeployment || $0.deployment == card.deployment }
+    let own = others.contains { $0.askId == card.askId } ? [] : card.own
+    if let newest = NewestRequest.pick(others + own), newest.askId != card.askId {
+      let atMac = card.state == .waiting && card.atMac
+      if card.state == .idle || newest.sentAt > card.sentAt || (atMac && newest.takesAnswer) {
+        return .newer(newest)
+      }
     }
-    if let newest = newer.max(by: { $0.sentAt < $1.sentAt }) { return .newer(newest) }
     if card.state != .idle, answered.contains(card.askId) { return .answered }
     return .fresh
   }
@@ -318,7 +310,7 @@ enum CardPlan {
         ?? waiting
     }
     guard let card else {
-      return waitingOnYou.max { $0.sentAt < $1.sentAt }.map(show) ?? .idle(by: by, at: at)
+      return NewestRequest.pick(waitingOnYou).map(show) ?? .idle(by: by, at: at)
     }
     let freshness = CardFreshness.check(
       card, known: waitingOnYou, answered: Set(answered.keys), sameDeployment: false)
@@ -363,11 +355,11 @@ enum CardPlan {
     Set(known.filter { $0.unsent == nil }.map(\.askId)).subtracting([card.askId]).count
   }
 
-  /// The card's Next: the newest waiting request other than the card's, as waiting, or idle when none is left. Never
-  /// one whose answer is not sent yet: shown as waiting, it would offer a second answer.
+  /// The card's Next: the newest waiting request (`NewestRequest`) other than the card's, as waiting, or idle when
+  /// none is left. Never one whose answer is not sent yet: shown as waiting, it would offer a second answer.
   static func nextWaiting(_ card: CardState, known: [Ask], by: String, at: Date) -> CardState {
     let candidates = known.filter { $0.askId != card.askId && $0.unsent == nil }
-    guard let ask = candidates.max(by: { $0.sentAt < $1.sentAt }) else {
+    guard let ask = NewestRequest.pick(candidates) else {
       return .idle(by: by, at: at, deployment: card.deployment)
     }
     return .waiting(ask, by: by, at: at)

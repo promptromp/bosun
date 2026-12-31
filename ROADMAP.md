@@ -296,8 +296,9 @@ again by itself. Open: `agy`, whose records we have not seen such an error in.
 waits for nothing approves nothing, and nine items once waited on unnoticed. The prompt hook now has the phone say so
 once, with how many wait (`lib/misplaced_approval.py`, [docs/design/phone-relay.md](docs/design/phone-relay.md)), in
 Claude Code, Codex and `agy` windows. In the iPhone app it has a card of its own, "For your information", with nothing
-to answer, and its notification opens the Waiting list ([docs/design/phone.md](docs/design/phone.md#notices)); both
-come with the next TestFlight build.
+to answer, and its notification opens the Waiting list ([docs/design/phone.md](docs/design/phone.md#notices)). It
+never hides a request the phone can answer from Siri or the Lock Screen card, and closed it reads "no longer needed"
+in History. All of it comes with the next TestFlight build.
 
 **Done (2026-12-29): an approved step that needs the Mac unlocked goes at the unlock.** A TestFlight upload approved
 from the phone waited 16 hours, because nothing told the orchestrator that the Mac was unlocked

@@ -51,14 +51,17 @@ enum RecipientMatch {
   /// The ask for `names` among `asks`: a window named (the whole name or one of its
   /// words) gives that window's latest ask; "bosun", or nothing that matches, the latest
   /// ask of any window. `how` says which: window:<name>, bosun, latest or none.
-  static func pick(names: [String], asks: [Ask]) -> (ask: Ask?, how: String) {
-    let latest = asks.max { $0.sentAt < $1.sentAt }
+  /// Latest is `NewestRequest`'s: past a notice, to the latest that takes an answer and still `waits`.
+  static func pick(
+    names: [String], asks: [Ask], waits: (Ask) -> Bool = { _ in true }
+  ) -> (ask: Ask?, how: String) {
+    let latest = NewestRequest.pick(asks, waits: waits)
     var saidBosun = false
     for name in names {
       let words = name.split { !$0.isLetter && !$0.isNumber }.map(String.init)
       for candidate in [name] + words where normalize(candidate) != "bosun" {
         let hits = asks.filter { matches(candidate, window: $0.window) }
-        if let best = hits.max(by: { $0.sentAt < $1.sentAt }) { return (best, "window:\(best.window)") }
+        if let best = NewestRequest.pick(hits, waits: waits) { return (best, "window:\(best.window)") }
       }
       if normalize(name) == "bosun" || words.contains(where: { normalize($0) == "bosun" }) {
         saidBosun = true
@@ -66,6 +69,15 @@ enum RecipientMatch {
     }
     guard let latest else { return (nil, "none") }
     return (latest, saidBosun ? "bosun" : "latest")
+  }
+
+  /// The request a reply in `latest`'s conversation (its window and Mac) is for: `latest`, but past a notice to the
+  /// newest there that takes an answer and still `waits` (`NewestRequest`). bosun's notices and the orchestrator's
+  /// proposals share a conversation.
+  static func reply(to latest: Ask, known: [Ask], waits: (Ask) -> Bool) -> Ask {
+    guard latest.isNotice else { return latest }
+    let there = known.filter { $0.window == latest.window && $0.deployment == latest.deployment }
+    return NewestRequest.pick(there + [latest], waits: waits) ?? latest
   }
 
   static func editDistance(_ first: String, _ second: String) -> Int {

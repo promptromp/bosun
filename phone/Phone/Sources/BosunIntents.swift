@@ -37,14 +37,18 @@ enum IntentSupport {
     ask.deployment == Deployment.fallback ? "" : " on \(ask.deployment)"
   }
 
-  /// The newest request still Waiting and not snoozed (the set the badge and the card count): CloudKit's recent
-  /// asks (the same fetch as theirs) if they answer within `timeout` seconds, the cached ones
-  /// otherwise (the query lags a save; the cache is what the last push showed). With the snoozes running, so an
-  /// intent that finds nothing can say what is set aside.
+  /// The newest request still Waiting and not snoozed (the set the badge and the card count), past a notice to the
+  /// newest that takes an answer (`NewestRequest`): CloudKit's recent asks (the same fetch as theirs) if they answer
+  /// within `timeout` seconds, with the cached ones (the query lags a save; the cache is what the last push and the
+  /// last fetch showed). With the snoozes running, so an intent that finds nothing can say what is set aside.
   static func latestWaiting(timeout: Double = 4) async -> LatestWaiting {
     let fetched: [Ask]? = await withTimeout(timeout) { try? await PhoneCloud.fetchAsks(answersGrace: 0.3) }
     if let newest = fetched?.first { LatestAsk.save(newest) }
-    let known = (fetched ?? []) + Conversations.all() + [LatestAsk.load()].compactMap { $0 }
+    // The last fetch's too, as the card's: a notice may have replaced a request as the latest and its window's. The
+    // fullest copy of each: the fetched one, then the last fetch's (a push's has no command).
+    let cached = Conversations.all() + [LatestAsk.load()].compactMap { $0 } + RecentAsksCache.load()
+    let byId = Dictionary((cached + (fetched ?? [])).map { ($0.askId, $0) }, uniquingKeysWith: { $1 })
+    let known = Array(byId.values)
     // The snoozes are read once, and only those of requests the phone knows count: what Siri says of the
     // snoozed matches the list's "Snoozed" row.
     let now = Date()
@@ -53,7 +57,7 @@ enum IntentSupport {
     // A request whose answer waits to be sent takes no other (`Ask.takesAnswer`): Siri reads and answers the
     // next.
     return LatestWaiting(
-      ask: split.shown.first { $0.unsent == nil },
+      ask: NewestRequest.pick(split.shown.filter { $0.unsent == nil }),
       snoozed: SnoozeRule.running(for: split.snoozed, in: entries, now: now),
       fetched: fetched != nil)
   }

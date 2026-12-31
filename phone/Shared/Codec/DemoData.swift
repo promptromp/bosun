@@ -218,6 +218,15 @@ enum DemoData {
       sentAt: now.addingTimeInterval(-10), deployment: "Home", effect: "It approved nothing. \(waits)")
   }
 
+  /// An earlier notice in History, which its Mac closed once the items it counted were answered
+  /// (`-bosunDemoNotice`).
+  static func closedNotice(now: Date) -> HistoryEntry {
+    HistoryEntry(
+      askId: "notice:acme-web:9d0c1f7a52e846b3", deployment: "Home", window: "orchestrator",
+      title: "Approval in the wrong window", at: now.addingTimeInterval(-60),
+      outcome: .closedOnMac(deployment: "Home"))
+  }
+
   /// The demo Macs with one answer missed (`-bosunDemoMiss <askId>`): the asking Mac lists it as gone, so the
   /// request comes back once answered. An id no demo request has changes nothing.
   static func withMiss(_ macs: [MacRecord], askId: String, asks: [Ask]) -> [MacRecord] {

@@ -85,18 +85,23 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
   ///   bosun          the spoken name "bosun": the latest ask of any window;
   ///   latest         nothing matched: the latest ask;
   ///   none           no ask on this phone.
+  /// Past a notice, always, to a request still waiting that takes an answer (`NewestRequest`).
   static func findAsk(_ intent: INSendMessageIntent, conversation: String) -> (Ask?, String) {
-    if let ask = Conversations.ask(for: conversation) { return (ask, "conversation") }
+    // The last fetch's too: a notice may have replaced a request as the latest and as its conversation's.
+    let known = RecentAsksCache.load() + Conversations.all() + [LatestAsk.load()].compactMap { $0 }
+    let waiting = Set(WaitingSet.shown(known).shown.map(\.askId))
+    func waits(_ ask: Ask) -> Bool { waiting.contains(ask.askId) }
     let recipients = intent.recipients ?? []
-    for id in recipients.compactMap(\.customIdentifier) {
-      if let ask = Conversations.ask(for: id) { return (ask, "conversation") }
+    for id in [conversation] + recipients.compactMap(\.customIdentifier) {
+      if let ask = Conversations.ask(for: id) {
+        return (RecipientMatch.reply(to: ask, known: known, waits: waits), "conversation")
+      }
     }
     if let ask = Conversations.ask(emailHandle: recipients.compactMap { $0.personHandle?.value }) {
-      return (ask, "email-handle")
+      return (RecipientMatch.reply(to: ask, known: known, waits: waits), "email-handle")
     }
     let names = recipients.map(\.displayName) + [intent.speakableGroupName?.spokenPhrase].compactMap { $0 }
-    let known = Conversations.all() + [LatestAsk.load()].compactMap { $0 }
-    let (ask, how) = RecipientMatch.pick(names: names, asks: known)
+    let (ask, how) = RecipientMatch.pick(names: names, asks: known, waits: waits)
     return (ask, how)
   }
 
