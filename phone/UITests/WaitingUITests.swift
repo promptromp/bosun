@@ -207,7 +207,8 @@ final class WaitingUITests: XCTestCase {
     XCTAssertEqual(snoozed.label, "Snoozed \u{00B7} 5")
   }
 
-  /// The demo's Macs report five windows that work or wait, and one idle. The Lab's report is old.
+  /// The demo's Macs report five windows that work or wait, one whose agent exited, which is listed last and counted
+  /// with them, and one idle. The Lab's report is old.
   func testWorkingRows() {
     let app = launch()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
@@ -221,11 +222,14 @@ final class WaitingUITests: XCTestCase {
     let waits = app.buttons["working-Home-api"]
     XCTAssertTrue(waits.label.contains("Home \u{00B7} waits on you"), waits.label)
     XCTAssertFalse(waits.label.contains("as of"), waits.label)
+    let exited = app.buttons["working-Work-docs"]
+    scroll(app, to: exited)
+    XCTAssertTrue(exited.label.contains("exited"), exited.label)
     let idle = app.staticTexts["working-idle"]
     scroll(app, to: idle)
     XCTAssertEqual(idle.label, "1 idle")
     let heading = app.descendants(matching: .any)["working-heading"].firstMatch
-    XCTAssertEqual(heading.label, "Working, 5")
+    XCTAssertEqual(heading.label, "Working, 6")
   }
 
   /// A row that waits on you opens the fold and scrolls to its newest card.

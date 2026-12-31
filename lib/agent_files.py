@@ -252,8 +252,9 @@ class TurnReport:
 
     session_id: str
     workdir: str
-    prompts: int  # how many prompts the session has had, in all
+    prompts: int  # how many prompts the report lists
     new: tuple[str, ...]  # the ones not seen in an earlier report
+    last: str = ""  # the agent's id of the newest prompt seen, "" if it is not known
 
 
 @dataclass(frozen=True)
@@ -262,8 +263,8 @@ class TurnEnd:
 
     # (the window's conversation, the agent's JSON) -> its report, or why it is ignored
     report: Callable[[str, Mapping[str, Any]], TurnReport | str]
-    # (conversation, session id, workdir, prompts seen) -> makes the name stand for the session
-    remember: Callable[[str, str, str, int], None]
+    # (conversation, session id, workdir, prompts listed, the newest's id) -> the name stands for the session
+    remember: Callable[[str, str, str, int, str], None]
     # an event name `bosun hook` still takes for this agent's windows started before `turn-end --harness`
     # (their launch command outlives the bosun that wrote it), or "" for none
     legacy_event: str = ""

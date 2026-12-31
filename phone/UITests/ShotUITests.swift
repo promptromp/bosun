@@ -4,23 +4,16 @@ import XCTest
 
 @MainActor
 final class ShotUITests: XCTestCase {
-  override func setUp() {
-    continueAfterFailure = false
-    XCUIDevice.shared.appearance = .light
-  }
+  override func setUp() { continueAfterFailure = false }
 
-  override func tearDown() {
-    XCUIDevice.shared.appearance = .light
-  }
+  /// What the app is launched in and every picture is checked for: light until a test calls `dark()`.
+  private var shade = Shade.light
 
-  private func dark() {
-    XCUIDevice.shared.appearance = .dark
-    XCTAssertEqual(XCUIDevice.shared.appearance, .dark)
-  }
+  private func dark() { shade = .dark }
 
   private func launch(_ extra: [String]) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunTab", "waiting"] + extra
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "waiting"] + extra + shade.arguments
     app.launch()
     return app
   }
@@ -65,6 +58,7 @@ final class ShotUITests: XCTestCase {
       try? screenshot.pngRepresentation.write(
         to: URL(fileURLWithPath: dir).appendingPathComponent("task-\(task)-\(name)-\(suffix).png"))
     }
+    assertShade(shade, screenshot, "\(name)-\(suffix)")
   }
 
   private var envSuffix: String? {
@@ -137,7 +131,7 @@ final class ShotUITests: XCTestCase {
 
   private func historyShots(_ variant: String, extra: [String]) {
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunTab", "history"] + extra
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "history"] + extra + shade.arguments
     app.launch()
     let first = app.descendants(matching: .any)["history-ask-demo-h1"].firstMatch
     XCTAssertTrue(first.waitForExistence(timeout: 10))
@@ -151,7 +145,7 @@ final class ShotUITests: XCTestCase {
     app.terminate()
 
     let page = XCUIApplication()
-    page.launchArguments = ["-bosunDemo", "-bosunTab", "history"] + extra
+    page.launchArguments = ["-bosunDemo", "-bosunTab", "history"] + extra + shade.arguments
     page.launch()
     XCTAssertTrue(
       page.descendants(matching: .any)["history-ask-demo-h1"].firstMatch.waitForExistence(timeout: 10))
@@ -176,7 +170,7 @@ final class ShotUITests: XCTestCase {
 
   private func settingsShots(_ variant: String, extra: [String]) {
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunTab", "settings"] + extra
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "settings"] + extra + shade.arguments
     app.launch()
     XCTAssertTrue(
       app.descendants(matching: .any)["settings-show-card"].firstMatch.waitForExistence(timeout: 10))
@@ -203,7 +197,7 @@ final class ShotUITests: XCTestCase {
 
   private func cardShots(_ variant: String, extra: [String]) {
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunTab", "diagnostics"] + extra
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "diagnostics"] + extra + shade.arguments
     app.launch()
     let segment = app.segmentedControls.buttons["Card"]
     XCTAssertTrue(segment.waitForExistence(timeout: 10))
