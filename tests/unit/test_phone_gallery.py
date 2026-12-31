@@ -40,6 +40,10 @@ class PhoneGalleryTest(unittest.TestCase):
             (shot.device, shot.size, shot.shade, shot.screen, shot.page),
             ("ipad-narrow", "largest", "dark", "waiting", 3),
         )
+        # A screen's own name may have hyphens: such pictures were once left out of the page.
+        hyphens = phone_gallery.parse(Path("iphone-default-light-diagnostics-send-failed-0.png"))
+        assert hyphens is not None
+        self.assertEqual((hyphens.screen, hyphens.page), ("diagnostics-send-failed", 0))
         self.assertIsNone(phone_gallery.parse(Path("task-6-waiting-default.png")))
         self.assertIsNone(phone_gallery.parse(Path("iphone-huge-light-waiting-0.png")))
 

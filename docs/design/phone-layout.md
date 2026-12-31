@@ -93,6 +93,14 @@ inside it (JPEG, scaled down), a row per screen. It is written under `phone/.bui
 and is the file sent to the owner with the pull request. A person sees what no rule says: a colour, a spacing, a
 picture that reads wrong.
 
+**A dark picture is dark** (task:2026-12-30/bfy39w). The gallery used to set the phone's appearance
+(`XCUIDevice.shared.appearance`), which iOS 27's Simulator takes, reports back and ignores: the iPhone's dark
+pictures equalled their light ones, and nothing said so. Now the app is launched with its own Appearance chosen
+(`-bosunAppearance`, `UITests/Shade.swift`), and every picture is checked for it by its mean brightness, under half
+for dark and over it for light, so a dark picture that equals its light one fails its test, and `phone/build.sh
+gallery` exits 1 after making the page. `ShotUITests` and `MacsUITests` launch and check the same way. Comparing the
+pairs themselves would need both to have been taken, and a clock or a spinner that differs would hide the fault.
+
 ## The shared components
 
 `Phone/Sources/Layout/`: each one line by design, and each measured by the checks.

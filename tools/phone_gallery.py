@@ -25,7 +25,7 @@ from PIL import Image
 
 NAME = re.compile(
     r"^(?P<device>[a-z0-9]+(?:-narrow)?)-(?P<size>default|largest)-(?P<shade>light|dark)"
-    r"-(?P<screen>[a-z]+)-(?P<page>\d+)\.png$"
+    r"-(?P<screen>[a-z]+(?:-[a-z]+)*)-(?P<page>\d+)\.png$"
 )
 SIZES = ("default", "largest")
 MIN_WIDTH = 32

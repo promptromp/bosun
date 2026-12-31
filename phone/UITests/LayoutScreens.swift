@@ -111,10 +111,10 @@ enum LayoutScreens {
 struct LayoutRun {
   let app: XCUIApplication
 
-  /// Launches the screen and waits for its report to settle.
-  static func launch(_ screen: LayoutScreen, size: [String]) -> LayoutRun {
+  /// Launches the screen, in `shade`, and waits for its report to settle.
+  static func launch(_ screen: LayoutScreen, size: [String], shade: Shade = .light) -> LayoutRun {
     let app = XCUIApplication()
-    app.launchArguments = LayoutScreens.base + screen.args + size + LayoutScreens.width
+    app.launchArguments = LayoutScreens.base + screen.args + size + LayoutScreens.width + shade.arguments
     // The reply already in the field (`ComposerDemo.text`), never typed: typing leaves the keyboard up, which a swipe
     // does not take down on an iPad, and a page read under it scrolls too little and seems to end mid-list.
     if screen.reply { app.launchEnvironment["BOSUN_COMPOSER_TEXT"] = LayoutScreens.reply }
