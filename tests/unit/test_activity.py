@@ -52,6 +52,32 @@ class TestWhoSaid(unittest.TestCase):
             self.assertIsNone(activity.who_said(text, phone=phone, drain_prompt=drain), text)
             self.assertFalse(activity.is_mine(text, (), drain, phone), text)
 
+    def test_the_sender_says_who_else_sent_it_and_agrees_with_who_said(self) -> None:
+        """sender names every sender; who_said is the same answer, None for all that is not my words."""
+        drain, sent = "Bosun resumed this session.", "bosun was updated from 1111111 to 2222222"
+        cases = {
+            PHONE_TEXT: "phone",
+            "yes, merge it": "you",
+            "see what the exporter said:\n[bosun events] 1 new from Slack": "you",
+            "[bosun events] 1 new from Slack since 10:15.": "bosun",
+            "Ledger id: review:acme/exporter#58": "bosun",
+            "/bosun:chores check-in": "bosun",
+            drain: "bosun",
+            sent: "bosun",
+            '<agent-message from="tests">All passed.</agent-message>': "subagent",
+            "[Subagent hand-back] All passed.": "subagent",
+            "/model opus": "other",
+            "<bash-input>git status</bash-input>": "other",
+            "[Cross-session message] hello": "other",
+            "": "other",
+        }
+        lists = {"pasted": {activity.prompt_hash(sent)}, "phone": {activity.prompt_hash(PHONE_TEXT)}}
+        for text, sender in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(activity.sender(text, **lists, drain_prompt=drain), sender)
+                mine = sender if sender in ("you", "phone") else None
+                self.assertEqual(activity.who_said(text, **lists, drain_prompt=drain), mine)
+
     def test_the_drain_prompt_is_still_the_third_argument(self) -> None:
         """is_mine's positional callers pass the drain prompt third: the phone list comes after it."""
         drain = "Bosun resumed this session."

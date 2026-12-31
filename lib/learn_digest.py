@@ -30,7 +30,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+import activity
 import claude_state
+import events as events_module
 import learn_checks
 import ledger
 import redact as redact_module
@@ -55,15 +57,14 @@ MIN_SESSION_EVENTS = 20
 HISTORY_QUARTERS = 4  # older ledger history goes a quarter of the window at a time
 SHORT_HISTORY_CHARS = 160  # a ledger history line, trimmed (else HISTORY_NOTE_LIMIT + LINE_LIMIT)
 COMMAND_WORD = re.compile(r"(?:^|[\s;&|(])bosun\s+[a-z]")
-# Prompts bosun itself types into a session (checkin, delegate, send, refresh).
-BOSUN_PROMPTS = (
-    "/bosun:chores",
-    "Ledger id",
-    "Ledger item",
-    "Update to ledger item",
-    "Run this task in a subagent",
-)
-DRAIN_PREFIX_CHARS = 40
+# Who sent a prompt (activity.sender), as the digest names them; the phone's messages are yours.
+SENDERS: dict[activity.Sender, str] = {
+    "you": "you",
+    "phone": "you",
+    "bosun": "bosun",
+    "subagent": "a subagent",
+    "other": "a command or notice",
+}
 # Lower sorts first when a session has more events than fit.
 PRIORITY = {
     "permission": 0,
@@ -176,6 +177,13 @@ class Session:
     events: list[Event]
     tool_calls: int
     dropped: int = 0
+    pasted: frozenset[str] = frozenset()  # the hashes of what bosun pasted into the window
+    drain_prompt: str = ""
+
+    def sender(self, prompt: Event) -> str:
+        """Who sent <prompt>, by the check the window's prompt hook makes (activity.sender)."""
+        text = prompt.whole or prompt.text
+        return SENDERS[activity.sender(text, self.pasted, drain_prompt=self.drain_prompt)]
 
 
 @dataclass
@@ -197,11 +205,6 @@ def owning_window(transcript: Transcript, windows: list[Window], orchestrator: s
     if orchestrator and daily:
         return next((w for w in windows if w.name == orchestrator), None)
     return None
-
-
-def is_bosun_prompt(text: str, drain_prompt: str) -> bool:
-    drain = drain_prompt[:DRAIN_PREFIX_CHARS]
-    return text.startswith(BOSUN_PROMPTS) or bool(drain and text.startswith(drain))
 
 
 def kept(event: Event) -> bool:
@@ -228,7 +231,8 @@ def read_session(harness: Harness, settings: Settings, window: Window, transcrip
             if e.kind in ("tool-error", "rejected", "permission", "hook-deny", "question")
         ]
     chosen, dropped = cap(sorted((e for e in events if kept(e)), key=lambda e: e.at), settings.max_events)
-    return Session(window, transcript, chosen, calls, dropped)
+    pasted = frozenset(events_module.pasted_hashes(settings.state_dir, window.name, settings.until))
+    return Session(window, transcript, chosen, calls, dropped, pasted, settings.drain_prompt)
 
 
 def find_sessions(
@@ -275,17 +279,17 @@ def clip(text: str, limit: int = LINE_LIMIT) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def describe(event: Event, drain_prompt: str) -> str:
+def describe(event: Event, sender: str = "") -> str:
+    """<event> in one line; <sender>: who sent it, for a prompt (Session.sender)."""
     failed = " (failed)" if event.failed else ""
     sub = "subagent " if event.origin == "subagent" else ""
     if event.kind == "prompt":
-        who = "bosun" if is_bosun_prompt(event.text, drain_prompt) else "you"
         how = {
             "queued": ", while busy",
             "mid-turn": ", into the running turn",
             "undelivered": ", NEVER DELIVERED",
         }
-        return f"{who}{how.get(event.origin, '')}: {event.text}"
+        return f"{sender}{how.get(event.origin, '')}: {event.text}"
     texts = {
         "permission": f"{sub}PERMISSION PROMPT answered after {duration(event.waited)}{failed}: {event.tool}",
         "rejected": f"{sub}REJECTED by you after {duration(event.waited)}: {event.tool}"
@@ -306,12 +310,22 @@ def wait_text(session: Session) -> str:
     return f" (longest wait {duration(max(waits))})" if waits else ""
 
 
-def session_stats(session: Session, drain_prompt: str) -> str:
+def sender_counts(session: Session) -> str:
+    """ "5 from you, 45 from bosun", then the other senders there were."""
+    sent = Counter(session.sender(e) for e in session.events if e.kind == "prompt")
+    counts = [f"{sent[SENDERS['you']]} from you", f"{sent[SENDERS['bosun']]} from bosun"]
+    if subagents := sent[SENDERS["subagent"]]:
+        counts.append(f"{subagents} from subagents")
+    if others := sent[SENDERS["other"]]:
+        counts.append(f"{others} commands or notices")
+    return ", ".join(counts)
+
+
+def session_stats(session: Session) -> str:
     kinds = Counter(e.kind for e in session.events)
-    automated = sum(1 for e in session.events if e.kind == "prompt" and is_bosun_prompt(e.text, drain_prompt))
     dropped = f"; {session.dropped} less telling events left out" if session.dropped else ""
     return (
-        f"{kinds['prompt']} prompts ({kinds['prompt'] - automated} from you, {automated} from bosun), "
+        f"{kinds['prompt']} prompts ({sender_counts(session)}), "
         f"{session.tool_calls} tool calls, {kinds['tool-error']} errors, {kinds['permission']} permission "
         f"prompts{wait_text(session)}, {kinds['rejected']} rejected, {kinds['hook-deny']} guard denials, "
         f"{kinds['question']} questions to you{dropped}"
@@ -329,15 +343,16 @@ def day_lines(stamps: Iterable[tuple[datetime, str]]) -> list[str]:
     return lines
 
 
-def render_session(session: Session, drain_prompt: str) -> list[str]:
+def render_session(session: Session) -> list[str]:
     window, transcript = session.window, session.transcript
     title = transcript.title or "unnamed"
     header = (
         f"### {window.name} ({window.kind}; conversation {title}, session {transcript.session_id[:8]}; "
         f"now {window.status or '?'})"
     )
-    events = ((local(e.at), clip(describe(e, drain_prompt))) for e in session.events)
-    return [header, f"stats: {session_stats(session, drain_prompt)}", *day_lines(events), ""]
+    senders = (session.sender(e) if e.kind == "prompt" else "" for e in session.events)
+    events = ((local(e.at), clip(describe(e, who))) for e, who in zip(session.events, senders, strict=True))
+    return [header, f"stats: {session_stats(session)}", *day_lines(events), ""]
 
 
 # ---- the ledger --------------------------------------------------------------------------------
@@ -610,7 +625,7 @@ class Parts:
     def activity(self, settings: Settings, trim: Trim) -> list[str]:
         lines = ["## Sessions", ""]
         for session in sorted(self.sessions, key=lambda s: (s.window.name, s.events[0].at)):
-            lines += render_session(recap(session, trim.session_events), settings.drain_prompt)
+            lines += render_session(recap(session, trim.session_events))
         return lines + render_ledger(settings, trim) + render_logs(settings, trim)
 
     def text(self, settings: Settings, trim: Trim, cut: bool = False) -> str:
