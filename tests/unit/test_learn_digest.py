@@ -18,7 +18,11 @@ import sys  # noqa: E402
 
 
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "tests" / "llm")]
+import activity  # noqa: E402
 import claude_state  # noqa: E402
+import event_model  # noqa: E402
+import event_summary  # noqa: E402
+import events  # noqa: E402
 import learn_digest  # noqa: E402
 import learn_world  # noqa: E402
 from claude_state import Event  # noqa: E402
@@ -108,6 +112,93 @@ class SessionsTest(WorldCase):
 
     def test_replies_end_each_turn(self) -> None:
         self.assertIn("reply: Started the investigation; the build is slow", self.digest.text)
+
+
+SENT = "bosun was updated from 1111111 to 2222222; this session kept its conversation."
+LONG = "The exporter's nightly run has a new schedule. " * 20  # longer than an event's text
+
+
+class SendersTest(unittest.TestCase):
+    """Who the digest says sent each prompt, and its counts, over one conversation with one of each kind."""
+
+    WINDOW = learn_digest.Window("exporter", "session", "/repos/exporter", "s-1")
+    NOW = datetime(2026, 1, 5, 18, tzinfo=UTC)
+
+    def rendered(self, script: learn_world.Script) -> list[str]:
+        """The digest's lines for <script>, with SENT and LONG on bosun's paste list for the window."""
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "s-1.jsonl"
+            transcript.write_text("".join(json.dumps(e) + "\n" for e in script.entries))
+            pasted = events.events_dir(Path(tmp)) / events.PASTED_FILE
+            pasted.parent.mkdir(parents=True)
+            pasted.write_text(
+                "".join(
+                    json.dumps(
+                        {"at": self.NOW.isoformat(), "window": "exporter", "hash": activity.prompt_hash(text)}
+                    )
+                    + "\n"
+                    for text in (SENT, LONG)
+                )
+            )
+            settings = learn_digest.Settings(
+                since=self.NOW - timedelta(days=1),
+                until=self.NOW,
+                state_dir=Path(tmp),
+                log_dir=Path(tmp),
+                config_dir=Path(tmp),
+                root=ROOT,
+                drain_prompt=learn_world.DRAIN,
+            )
+            found = claude_state.Transcript("s-1", "exporter", transcript, self.NOW.timestamp())
+            session = learn_digest.read_session(learn_digest.ClaudeCode(), settings, self.WINDOW, found)
+        return learn_digest.render_session(session)
+
+    def script(self, *prompts: str) -> learn_world.Script:
+        script = learn_world.Script("s-1", "exporter")
+        for minute, text in enumerate(prompts):
+            script.prompt(learn_world.MONDAY, f"08:{minute:02d}", text)
+        return script
+
+    def test_one_prompt_of_each_kind_has_its_label_and_its_count(self) -> None:
+        event = event_model.new_event("report", now=self.NOW, window="exporter", summary="done")
+        summary = event_summary.head([event])
+        self.assertTrue(summary.startswith("[bosun events] 1 new"))
+        lines = self.rendered(
+            self.script(
+                "approved all",
+                f"what does this mean?\n{summary}",
+                summary,
+                "Ledger id: review:acme/exporter#58",
+                learn_world.DRAIN,
+                SENT,
+                LONG,
+                '<agent-message from="tests">All 12 tests passed.</agent-message>',
+                "<bash-input>git status</bash-input>",
+            )
+        )
+        labels = [line.split(" ", 3)[3].split(":")[0] for line in lines if line.startswith("  ")]
+        self.assertEqual(labels, ["you"] * 2 + ["bosun"] * 5 + ["a subagent", "a command or notice"])
+        self.assertIn(
+            "stats: 9 prompts (2 from you, 5 from bosun, 1 from subagents, 1 commands or notices), ", lines[1]
+        )
+
+    def test_events_attached_to_a_typed_prompt_leave_it_yours(self) -> None:
+        """Claude Code keeps what the prompt hook attached in an entry of its own, beside the prompt."""
+        script = self.script("approved all")
+        script.add(
+            {
+                "type": "attachment",
+                "timestamp": learn_world.stamp(learn_world.MONDAY, "08:00"),
+                "attachment": {
+                    "type": "hook_success",
+                    "hookEvent": "UserPromptSubmit",
+                    "stdout": f"{event_summary.ATTACHED}\n[bosun events] 1 new from Slack since 08:00.",
+                },
+            }
+        )
+        lines = self.rendered(script)
+        self.assertIn("stats: 1 prompts (1 from you, 0 from bosun), ", lines[1])
+        self.assertTrue(lines[3].endswith("you: approved all"), lines)
 
 
 class LedgerLogsTest(WorldCase):
@@ -228,7 +319,7 @@ class HelpersTest(unittest.TestCase):
         token = "gh" + "p_" + "a1B2" * 9
         self.assertEqual(learn_digest.clip("x" * 280 + " " + token), "x" * 280 + " <token>")
         event = Event(datetime(2026, 1, 5, 8, tzinfo=UTC), "prompt", f"here is the deploy key: {self.KEY}")
-        line = learn_digest.clip(learn_digest.describe(event, "drain"))
+        line = learn_digest.clip(learn_digest.describe(event, "you"))
         self.assertEqual(line, "you: here is the deploy key: <key>")
 
     def test_a_ledger_note_is_redacted_before_it_is_clipped(self) -> None:

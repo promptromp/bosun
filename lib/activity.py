@@ -65,7 +65,9 @@ NOT_TYPED_PREFIXES = (
     "[Subagent hand-back]",
     "Another Claude session sent a message",
 )
+SUBAGENT_PREFIXES = ("<agent-message", "[Subagent hand-back]")  # of those, a subagent's
 SLASH = "/"
+BOSUN_COMMANDS = "/bosun:"  # the orchestrator's own (its chores), which bosun types
 # What a message from the phone never starts with, after white space: / (a slash command), ! (Claude Code's
 # shell mode) and # (its memory). Refused for every agent, whatever its own prefixes do.
 PHONE_REFUSED_STARTS = ("/", "!", "#")
@@ -98,24 +100,46 @@ def is_injected(text: str) -> bool:
 # prompts are ordinary user turns), or "phone", a message the relay delivered (`bosun send` noted it on
 # events' phone list). Only "you" is ever a quote of my words (approvals.is_genuine).
 Who = Literal["you", "phone"]
+# Who sent any prompt: me, bosun, a subagent handing back, or "other": a command typed with / or !, its
+# output, a notice or another session's message.
+Sender = Literal["you", "phone", "bosun", "subagent", "other"]
+
+
+def sender(
+    text: str, pasted: Iterable[str] = (), phone: Iterable[str] = (), drain_prompt: str = ""
+) -> Sender:
+    """Who sent a prompt, by its opening, bosun's drain prompt and the hashes of what bosun <pasted> and of
+    what I sent from the <phone>. The one check: who_said (the prompt hook, a quote of my words) and the
+    learning digest's labels both come from it. The paste list wins over the phone list: what bosun types
+    (an answer from the phone included) is never mine."""
+    stripped = unwrap(text)
+    if stripped.startswith(SUBAGENT_PREFIXES):
+        return "subagent"
+    if is_bosuns(stripped, pasted, drain_prompt):
+        return "bosun"
+    if not stripped or is_injected(stripped) or stripped.startswith(SLASH):
+        return "other"
+    return "phone" if prompt_hash(stripped) in set(phone) else "you"
+
+
+def is_bosuns(stripped: str, pasted: Iterable[str], drain_prompt: str) -> bool:
+    """Whether bosun sent the prompt <stripped> (unwrapped): a known opening, its drain prompt, or a hash on
+    the paste list."""
+    if stripped.startswith((BOSUN_COMMANDS, *BOSUN_PREFIXES)):
+        return True
+    if drain_prompt and " ".join(stripped.split()) == " ".join(drain_prompt.split()):
+        return True
+    return prompt_hash(stripped) in set(pasted)
 
 
 def who_said(
     text: str, pasted: Iterable[str] = (), phone: Iterable[str] = (), drain_prompt: str = ""
 ) -> Who | None:
-    """Who said a prompt: None when it is not mine (a prompt bosun pasted, by hash or by its known
+    """Who said a prompt (sender): None when it is not mine (a prompt bosun pasted, by hash or by its known
     openings, a slash command, something Claude Code injected); "phone" when its hash is on the phone
-    list; else "you". The paste list wins over the phone list: what bosun types (an answer from the
-    phone included) is never mine."""
-    stripped = unwrap(text)
-    if not stripped or is_injected(stripped) or stripped.startswith((SLASH, *BOSUN_PREFIXES)):
-        return None
-    if drain_prompt and " ".join(stripped.split()) == " ".join(drain_prompt.split()):
-        return None
-    digest = prompt_hash(stripped)
-    if digest in set(pasted):
-        return None
-    return "phone" if digest in set(phone) else "you"
+    list; else "you"."""
+    who = sender(text, pasted=pasted, phone=phone, drain_prompt=drain_prompt)
+    return who if who in ("you", "phone") else None
 
 
 def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "", phone: Iterable[str] = ()) -> bool:
