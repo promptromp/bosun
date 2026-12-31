@@ -186,7 +186,8 @@ adjusts a value in `DESIGN.md` if one fails.
   History, Macs, a Mac's page, Settings, a request's page and the sheets are `BosunForm` or `BosunList`
   (`phone/Phone/Sources/BosunForm.swift`: the ground behind, rows on `section`, switches on `switchOn`); each tab's
   root has the ground under every state, so its empty and error screens ("Nothing waiting", "No answers yet", no Mac
-  yet) do too, in light as in dark (`phone/UITests/GroundUITests.swift` samples the screen behind each); and a
+  yet) do too, in light as in dark (`phone/UITests/GroundUITests.swift` samples the screen behind each); so does
+  Diagnostics, whose sample cards were black on black before (task:2026-12-30/ktyr77); and a
   prominent button's words are `on-action`, as the style's white would vanish on dark mode's near-white navy.
 
 ### The Mac app (part 2)
