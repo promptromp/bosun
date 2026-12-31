@@ -348,7 +348,9 @@ unsent requests carry it (`WaitingRecords.unsentTry`, `Ask.unsentTry`): their li
 network, the account, the quota; not one record refused), so Send now ends within one timeout. A failed retry leaves
 the Mac an `outbox-flush … error=<tag>` Event, queued for the next upload that goes, once per tag an hour
 (`SendFailureNotes`; before, once per launch, and none from Send now). Diagnostics' Status shows `outboxInFlight` and
-`outboxLastError`, and its Retry outbox caption the reason. The Lock Screen card is unchanged: it still says "Not
+`outboxLastError`, and its Retry outbox caption the reason. It asks iOS and iCloud side by side, each for 10 seconds at
+most (`StatusAnswer`): one that doesn't answer leaves "no answer within 10 s" on its line, never an empty page. The Lock
+Screen card is unchanged: it still says "Not
 sent yet". Below the Status rows, Send diagnostics sends all of it to the orchestrator, with Share and Copy when that
 fails ([phone-relay.md](phone-relay.md#diagnostics-from-the-phone-task2026-12-16jwtfnb)). Before (task:2026-12-12/3skyc8), the request left Waiting at the answer, and an upload that never finished
 left nothing on the phone or the Mac to say so.

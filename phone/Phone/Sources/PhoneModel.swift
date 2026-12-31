@@ -70,28 +70,19 @@ final class PhoneModel: ObservableObject {
   // MARK: Status
 
   func refresh() async {
-    let settings = await UNUserNotificationCenter.current().notificationSettings()
-    var rows: [(String, String)] = [
-      ("authorization", Self.describe(settings.authorizationStatus)),
-      ("alert", Self.describe(settings.alertSetting)),
-      ("sound", Self.describe(settings.soundSetting)),
-      ("badge", Self.describe(settings.badgeSetting)),
-      ("lockScreen", Self.describe(settings.lockScreenSetting)),
-      ("notificationCenter", Self.describe(settings.notificationCenterSetting)),
-      ("timeSensitive", Self.describe(settings.timeSensitiveSetting)),
-      ("announcement", Self.describe(settings.announcementSetting)),
-      ("directMessages", Self.describe(settings.directMessagesSetting)),
-      ("scheduledDelivery", Self.describe(settings.scheduledDeliverySetting)),
-      ("criticalAlert", Self.describe(settings.criticalAlertSetting)),
-      ("showPreviews", "\(settings.showPreviewsSetting.rawValue)"),
-      // An unsigned (demo) build has no Siri entitlement, and asking traps.
-      ("siri", BosunConfig.demo ? "demo" : Self.describe(INPreferences.siriAuthorizationStatus())),
-    ]
-    rows.append(("cloudKitAccount", await PhoneCloud.accountStatus()))
+    // Asked side by side, each for `StatusAnswer.limit` at most: one that never answers leaves its own line, not
+    // the page, empty.
+    async let notifications = Self.notificationRows()
+    async let account = StatusAnswer.within { await PhoneCloud.accountStatus() }
+    async let registered = Self.registeredAnswers()
+    var rows = await notifications
+    // An unsigned (demo) build has no Siri entitlement, and asking traps.
+    rows.append(("siri", BosunConfig.demo ? "demo" : Self.describe(INPreferences.siriAuthorizationStatus())))
+    rows.append(("cloudKitAccount", await account))
     rows.append(("microphone", Self.describe(AVAudioApplication.shared.recordPermission)))
     rows.append(("speech", Self.describe(SFSpeechRecognizer.authorizationStatus())))
-    for kind in SubscriptionKind.allCases where kind != .query {
-      rows.append(("sub.\(kind.rawValue)", await PhoneCloud.registered(kind)))
+    for (kind, answer) in await registered {
+      rows.append(("sub.\(kind.rawValue)", answer))
       if let last = registration[kind.rawValue] { rows.append(("sub.\(kind.rawValue).last", last)) }
     }
     rows.append(("card.enabled", "\(CardControl.enabled)"))
