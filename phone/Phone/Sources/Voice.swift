@@ -22,6 +22,9 @@ final class AppRouter: ObservableObject {
   @Published var reviewAskId: String?
   /// A proposal whose page the card opened with Other… open: Waiting opens it once the request is loaded.
   @Published var otherAskId: String?
+  /// The Waiting list itself, asked for by a tap on a notice's notification (`Notice.opensWaiting`): RootView shows
+  /// the tab and WaitingView goes back to its list.
+  @Published var waitingListAsked = false
   /// Settings, opened from the header's gear as a sheet.
   @Published var settingsShown = false
 

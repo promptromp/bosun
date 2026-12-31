@@ -207,6 +207,17 @@ enum DemoData {
       effect: "Runs this command in acme-api's folder, once.", command: command)
   }
 
+  /// bosun's notice that an approval went to the wrong window (`-bosunDemoNotice`), as its report sends it: a dialog
+  /// at the Mac by its category, with nothing to answer. The newest request, so it is the first row.
+  static func notice(now: Date) -> Ask {
+    let waits = "9 items still wait: answer them here or in the orchestrator."
+    return Ask(
+      askId: "notice:acme-api:3752e5471b0c7751", title: "Approval in the wrong window",
+      body: "Your \"Approved all\" went to the acme-api window and approved nothing. \(waits)",
+      variant: .active, window: "orchestrator", category: AskCategory.atMac,
+      sentAt: now.addingTimeInterval(-10), deployment: "Home", effect: "It approved nothing. \(waits)")
+  }
+
   /// The demo Macs with one answer missed (`-bosunDemoMiss <askId>`): the asking Mac lists it as gone, so the
   /// request comes back once answered. An id no demo request has changes nothing.
   static func withMiss(_ macs: [MacRecord], askId: String, asks: [Ask]) -> [MacRecord] {

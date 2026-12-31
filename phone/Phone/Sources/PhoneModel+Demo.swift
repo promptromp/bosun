@@ -12,6 +12,17 @@ extension PhoneModel {
       deployment: ask.deployment, title: ask.title, window: ask.window)
   }
 
+  /// The demo's requests as the launch arguments shape them.
+  static func demoAsks(now: Date) -> [Ask] {
+    guard !DemoLaunch.empty else { return [] }
+    var asks = DemoData.asks(now: now)
+    if DemoLaunch.proposal { asks.append(DemoData.proposal(now: now)) }
+    if DemoLaunch.command { asks.append(DemoData.command(now: now)) }
+    if DemoLaunch.notice { asks.append(DemoData.notice(now: now)) }
+    if DemoLaunch.compose { asks.append(DemoData.composeProposal(now: now)) }
+    return DemoLaunch.stress ? DemoData.stressed(asks) : asks
+  }
+
   /// The demo's Macs as the launch arguments shape them.
   static func demoMacs(now: Date) -> [MacRecord] {
     var demoMacs = DemoLaunch.empty ? [] : DemoData.macs(now: now)

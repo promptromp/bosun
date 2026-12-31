@@ -117,6 +117,7 @@ struct WaitingView: View {
       .onChange(of: model.macs, initial: true) { _, macs in openComposedIfAsked(macs) }
       .onChange(of: router.reviewAskId, initial: true) { _, _ in openReview() }
       .onChange(of: router.otherAskId, initial: true) { _, _ in openOther() }
+      .onChange(of: router.waitingListAsked, initial: true) { _, _ in openList() }
     }
   }
 
@@ -147,6 +148,15 @@ struct WaitingView: View {
     var opened = NavigationPath()
     opened.append(OtherRoute(askId: id))
     path = opened
+  }
+
+  /// A notice's notification: the list itself, no page pushed on it and no sheet without words of mine over it.
+  private func openList() {
+    guard router.waitingListAsked else { return }
+    router.waitingListAsked = false
+    path = NavigationPath()
+    chooseAsk = nil
+    snoozedShown = false
   }
 
   private func request(_ id: String) -> Ask? {

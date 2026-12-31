@@ -18,15 +18,16 @@ struct WhatHappens: Equatable, Sendable {
   /// The line of a long command (`CommandAsk`), answered only from its own page.
   static let command = "Open it to read the whole command, then approve or reject it with Face ID."
 
-  /// That this phone's answer is not sent yet; else why a phone answer missed, for a request back in Waiting; else
-  /// the Mac's effect; else, for a request only the Mac can answer, where to answer it; else its body; else
-  /// nothing. A choice with a recommendation has no body line: its row names the option (`Recommendation`), and
-  /// More shows the body.
+  /// That this phone's answer is not sent yet; else why a phone answer missed, for a request back in Waiting; else a
+  /// notice's own words, whole; else the Mac's effect; else, for a request only the Mac can answer, where to answer
+  /// it; else its body; else nothing. A choice with a recommendation has no body line: its row names the option
+  /// (`Recommendation`), and More shows the body.
   static func of(_ ask: Ask) -> WhatHappens? {
     if let unsent = ask.unsent {
       return WhatHappens(text: AnswerUnsent.line(unsent, attempt: ask.unsentTry), clamped: false)
     }
     if let missed = ask.missed { return WhatHappens(text: AnswerMiss.line(missed), clamped: false) }
+    if ask.isNotice { return Notice.words(ask).map { WhatHappens(text: $0, clamped: false) } }
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { return WhatHappens(text: effect, clamped: false) }
     if ask.isCommand { return WhatHappens(text: command, clamped: false) }
@@ -45,6 +46,8 @@ enum CardActions {
     case choose
     /// No answer button: the request is the agent's own dialog, and the card says it needs the Mac.
     case atMac
+    /// bosun only tells me something (`Notice`): a quiet note, and no answer.
+    case notice
     /// A long command (`CommandAsk`): one button that opens its page, where it is read whole and answered.
     case review
     /// This phone answered it and the answer is not sent yet (`Ask.unsent`): a note and Send now, never a second
@@ -84,6 +87,7 @@ enum CardActions {
 
   static func of(_ ask: Ask) -> (main: Main, second: Second?) {
     if ask.unsent != nil { return (.unsent, nil) }
+    if ask.isNotice { return (.notice, nil) }
     if ask.isCommand { return (.review, nil) }
     if ask.needsMac { return (.atMac, nil) }
     guard ask.isChoice else { return (.approve, .deny) }

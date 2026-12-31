@@ -914,9 +914,9 @@ hold:
 
 The report then sends one ask: kind `dialog`, category `ASK_AT_MAC`, id `notice:<window>:<version>` with the prompt's id
 in the version, so one notification per prompt, never held while the Mac is in use. It is listed until one of the items
-it counted waits no more, at most a day. A phone app from before it shows it as any dialog: tapping the notification
-opens the app, on the waiting cards unless it was left on another tab. The card has the dialog's label, "Needs you at
-the Mac", though the items it speaks of can be answered on the phone.
+it counted waits no more, at most a day. The app knows it by its id and gives it a card of its own ([a
+notice](phone.md#notices)). A phone app from before that shows it as any dialog, "Needs you at the Mac", though the
+items it speaks of can be answered on the phone.
 
 It is information only: no approval, no answer, no quote. Nothing reads `phone-notices.json` but the report, `bosun
 phone waiting` does not list it, and `bosun phone answer` finds no ask under its id. What cannot be read counts as a

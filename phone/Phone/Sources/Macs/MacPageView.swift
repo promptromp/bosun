@@ -10,6 +10,7 @@ extension Command: Identifiable, Hashable {
 
 struct MacPageView: View {
   @EnvironmentObject var model: PhoneModel
+  @ObservedObject private var router = AppRouter.shared
   let deployment: String
   @State private var command: Command?
   @State private var tell: TellTarget?
@@ -56,6 +57,8 @@ struct MacPageView: View {
         .environmentObject(model)
         .presentationDetents([.large])
     }
+    // A notice's notification opens the Waiting list: a command not sent goes, words and a schedule being edited stay.
+    .onChange(of: router.waitingListAsked) { _, asked in if asked { command = nil } }
     .onAppear { openCommandIfAsked() }
   }
 

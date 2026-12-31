@@ -9,6 +9,9 @@ enum DemoLaunch {
   /// `-bosunDemoCommand`: a long command joins the requests (`DemoData.command`).
   static var command: Bool { arguments.contains("-bosunDemoCommand") }
 
+  /// `-bosunDemoNotice`: bosun's notice of an approval in the wrong window joins the requests (`DemoData.notice`).
+  static var notice: Bool { arguments.contains("-bosunDemoNotice") }
+
   /// `-bosunDemoCompose`: three demo Macs take compose, Home lists the items the phone sent, and a compose waits for
   /// Lab (`DemoData.withCompose`, `DemoData.pendingCompose`), with the Needs-you card of the item that waits on you.
   static var compose: Bool { arguments.contains("-bosunDemoCompose") }
@@ -42,6 +45,9 @@ enum DemoLaunch {
   /// `-bosunDemoDiagnostics`: Diagnostics' Send diagnostics pressed once the Status page shows (the demo sends
   /// nothing, so it ends failed, with share and copy offered).
   static var pressDiagnostics: Bool { arguments.contains("-bosunDemoDiagnostics") }
+
+  /// `-bosunDemoAlert <ask id>`: that request's notification, once the app goes to the background (`DemoAlert`).
+  static var alert: String? { value(after: "-bosunDemoAlert") }
 
   /// `-bosunUnfold`: Waiting starts with every request shown, not the first few and "Show N more".
   static var unfold: Bool { arguments.contains("-bosunUnfold") }

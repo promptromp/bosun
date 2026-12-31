@@ -137,6 +137,8 @@ struct CardActionRow: View {
       mainButton("Choose…", id: "choose", action: handlers.choose)
     case .atMac:
       atMacNote
+    case .notice:
+      NoticeNote(askId: ask.askId)
     case .review:
       mainButton(CardActions.reviewLabel, id: "review", action: handlers.open)
     case .unsent:

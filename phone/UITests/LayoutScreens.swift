@@ -52,6 +52,11 @@ enum LayoutScreens {
         "-bosunTab", "waiting", "-bosunDemoUnsent", "ask-demo-approve", "-bosunDemoSendFailure", "-bosunOpen",
         "ask-demo-approve",
       ]),
+    // bosun's notice, which asks nothing (task:2026-12-30/ht4qwt).
+    LayoutScreen(name: "waiting-notice", args: ["-bosunTab", "waiting", "-bosunDemoNotice"], pages: 1),
+    LayoutScreen(
+      name: "request-notice",
+      args: ["-bosunTab", "waiting", "-bosunDemoNotice", "-bosunOpen", "notice:acme-api:3752e5471b0c7751"]),
     LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
     LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
     LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),

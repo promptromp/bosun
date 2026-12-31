@@ -76,6 +76,8 @@ struct RequestView: View {
       if startsOther { otherSections }
       if let unsent = ask.unsent {
         unsentSection(unsent)
+      } else if ask.isNotice {
+        NoticeSection()
       } else if ask.isCommand {
         CommandReview(ask: ask)
       } else if ask.needsMac {
