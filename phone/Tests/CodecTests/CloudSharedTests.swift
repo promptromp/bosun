@@ -69,6 +69,18 @@ final class CloudSharedTests: XCTestCase {
     XCTAssertEqual(PendingPick.newer(nil, ask("y", 50))?.askId, "y")
   }
 
+  /// Diagnostics' Status page: a question iOS or iCloud never answers is a line saying so, not a page left empty.
+  func testAnUnansweredStatusQuestionSaysSo() async {
+    let silent = await StatusAnswer.within(0.2) {
+      try? await Task.sleep(for: .seconds(60))
+      return "late"
+    }
+    XCTAssertEqual(silent, StatusAnswer.missing(0.2))
+    XCTAssertEqual(StatusAnswer.missing(), "no answer within 10 s")
+    let answered = await StatusAnswer.within { "available" }
+    XCTAssertEqual(answered, "available")
+  }
+
   func testTimeoutReturnsAtTheDeadlineEvenIfTheWorkIgnoresCancellation() async {
     let started = Date()
     let value: Int? = await withTimeout(0.2) {

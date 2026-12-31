@@ -9,6 +9,8 @@ struct LayoutScreen: Sendable {
   var pages = 3
   /// A long reply in the reply field (a composed item's page).
   var reply = false
+  /// The element that shows the screen is as its name says, when that comes after the page itself.
+  var ready: String?
 }
 
 enum LayoutScreens {
@@ -69,7 +71,8 @@ enum LayoutScreens {
     LayoutScreen(name: "diagnostics", args: ["-bosunTab", "diagnostics"]),
     // Send diagnostics pressed in the demo, which sends nothing: failed, with share and copy (task:2026-12-16/jwtfnb).
     LayoutScreen(
-      name: "diagnostics-send-failed", args: ["-bosunTab", "diagnostics", "-bosunDemoDiagnostics"], pages: 8),
+      name: "diagnostics-send-failed", args: ["-bosunTab", "diagnostics", "-bosunDemoDiagnostics"], pages: 8,
+      ready: "diagnostics-line"),
     LayoutScreen(
       name: "card", args: ["-bosunTab", "diagnostics", "-bosunDiagnosticsPage", "Card"], pages: 8),
   ]
@@ -126,6 +129,10 @@ struct LayoutRun {
     if screen.reply {
       let field = app.descendants(matching: .any)["reply-text"]
       XCTAssertTrue(field.waitForExistence(timeout: 5), "\(screen.name): the reply")
+    }
+    if let ready = screen.ready {
+      let element = app.descendants(matching: .any)[ready].firstMatch
+      XCTAssertTrue(element.waitForExistence(timeout: 30), "\(screen.name): no \(ready)")
     }
     run.settle()
     return run
