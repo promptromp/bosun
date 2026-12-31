@@ -204,7 +204,7 @@ def counted(turn: TurnEnd, conversation: str, report: TurnReport) -> Iterator[No
         raise
     finally:
         if not refused:
-            turn.remember(conversation, report.session_id, report.workdir, report.prompts)
+            turn.remember(conversation, report.session_id, report.workdir, report.prompts, report.last)
 
 
 def detach(env: Mapping[str, str]) -> bool:

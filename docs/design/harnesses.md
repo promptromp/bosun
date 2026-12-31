@@ -121,8 +121,12 @@ turn-end --harness codex`; `codex-turn-end` is the same, kept for windows starte
 
 - It also fires for Codex's hidden helpers, such as the one that writes a session's title, each under an
   id of its own. A thread only counts if it has a session file that is a person's (below).
-- `input-messages` lists every prompt of the session so far, on every turn. So bosun counts what it has
-  seen, per session, or old messages would come back as things you just said.
+- `input-messages` lists the prompts Codex still has in its history, on every turn: those of earlier turns
+  too, but not the ones a compaction dropped. A compaction keeps your newest prompts up to a limit, so in a long
+  session the list gets shorter. bosun used to count what it had seen, and so missed prompts typed in a turn that
+  compacted (2026-12-20: three of nine). The session file keeps every prompt under an id of its own, so bosun
+  remembers the id of the newest one it has seen and takes what comes after it. Where that id is not known (the
+  first report of a session, the first one after the update to this, a record without an id), it counts.
 
 **A turn** is `task_started` to `task_complete` or `turn_aborted` in the session file. The reviewer has
 session files of its own, marked as such.
@@ -158,8 +162,8 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
     removes it once none does. It also keeps `tui-thread-reference-capabilities/<id>` and
     `shell_snapshots/<id>.<n>.sh`.
 - **The turn-end report** (`notify`):
-  - After a resume, its `thread-id` is the resumed session's, and `input-messages` lists every prompt of the
-    conversation, those from before the resume included.
+  - After a resume, its `thread-id` is the resumed session's, and `input-messages` lists the prompts of the
+    conversation from before the resume too.
   - A fork's report has the fork's id, and its `input-messages` list the parent's prompts before the fork's own.
     So counting what was seen per session id would take the parent's prompts as new ones.
   - A subagent's turn reports too, under its own id, with no `input-messages`.

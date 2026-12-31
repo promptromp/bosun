@@ -210,7 +210,7 @@ def event(file: object, payload: dict[str, object]) -> None:
 
 def spoken(file: object, kind: str, text: str) -> None:
     """What was said, as 0.180.0 records it: a UserMessage as it arrives, an AgentMessage for a reply."""
-    item = {"type": kind, "content": [{"type": "text", "text": text}]}
+    item = {"type": kind, "id": str(uuid.uuid4()), "content": [{"type": "text", "text": text}]}
     event(file, {"type": "item_completed", "item": item})
 
 
