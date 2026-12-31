@@ -11,16 +11,11 @@ final class MacDaysUITests: XCTestCase {
 
   override func setUp() {
     continueAfterFailure = false
-    XCUIDevice.shared.appearance = .light
   }
 
-  override func tearDown() {
-    XCUIDevice.shared.appearance = .light
-  }
-
-  private func openStudio() -> XCUIApplication {
+  private func openStudio(_ shade: Shade) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunTab", "macs", "-bosunOpenMac", "Studio"]
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "macs", "-bosunOpenMac", "Studio"] + shade.arguments
     app.launch()
     XCTAssertTrue(day(app, "M").waitForExistence(timeout: 10))
     return app
@@ -37,8 +32,9 @@ final class MacDaysUITests: XCTestCase {
     return Ground.sample(across: (chip.minX + 6) / screen.width, down: chip.midY / screen.height)
   }
 
-  private func assertDays(onColour: [Int], offColour: [Int], _ mode: String) {
-    let app = openStudio()
+  private func assertDays(onColour: [Int], offColour: [Int], _ shade: Shade) {
+    let mode = shade.rawValue
+    let app = openStudio(shade)
     for letter in ["M", "T", "W", "R", "F"] {
       let sample = Ground.awaited(onColour) { fill(app, letter) }
       XCTAssertTrue(Ground.matches(sample, onColour), "\(mode): \(letter) is on but \(sample), not teal")
@@ -52,11 +48,10 @@ final class MacDaysUITests: XCTestCase {
   }
 
   func testOnDaysAreTealAndOffDaysOutlinedInLight() {
-    assertDays(onColour: Self.teal.light, offColour: Self.section.light, "light")
+    assertDays(onColour: Self.teal.light, offColour: Self.section.light, .light)
   }
 
   func testOnDaysAreTealAndOffDaysOutlinedInDark() {
-    XCUIDevice.shared.appearance = .dark
-    assertDays(onColour: Self.teal.dark, offColour: Self.section.dark, "dark")
+    assertDays(onColour: Self.teal.dark, offColour: Self.section.dark, .dark)
   }
 }

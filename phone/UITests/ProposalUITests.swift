@@ -20,8 +20,9 @@ final class ProposalUITests: XCTestCase {
     return app
   }
 
-  private func shot(_ name: String) {
+  private func shot(_ name: String, _ shade: Shade? = nil) {
     let screenshot = XCUIScreen.main.screenshot()
+    if let shade { assertShade(shade, screenshot, name) }
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = "proposal-\(name)"
     attachment.lifetime = .keepAlways
@@ -124,12 +125,14 @@ final class ProposalUITests: XCTestCase {
   }
 
   /// Send under the box, in light and dark (the screenshots show it reads as a button in both).
-  private func sendButton(_ variant: String) throws {
-    let app = launch()
+  private func sendButton(_ shade: Shade) throws {
+    let app = launch(shade.arguments)
     XCTAssertTrue(app.buttons["other-\(id)"].waitForExistence(timeout: 10))
     app.open(try otherLink)
-    assertOtherBoxFocused(app, typing: "approve, but squash it first") { shot("other-send-empty-\(variant)") }
-    shot("other-send-\(variant)")
+    assertOtherBoxFocused(app, typing: "approve, but squash it first") {
+      shot("other-send-empty-\(shade.rawValue)", shade)
+    }
+    shot("other-send-\(shade.rawValue)", shade)
   }
 
   /// At the largest text size the request fills the screen and the box starts below it: the keyboard still comes up.
@@ -141,39 +144,25 @@ final class ProposalUITests: XCTestCase {
     shot("other-largest-text")
   }
 
-  func testOtherSendButtonLight() throws {
-    XCUIDevice.shared.appearance = .light
-    try sendButton("light")
-  }
+  func testOtherSendButtonLight() throws { try sendButton(.light) }
 
-  func testOtherSendButtonDark() throws {
-    XCUIDevice.shared.appearance = .dark
-    defer { XCUIDevice.shared.appearance = .light }
-    try sendButton("dark")
-  }
+  func testOtherSendButtonDark() throws { try sendButton(.dark) }
 
   /// Swiping a row left shows Dismiss on its own red, in light and dark (the screenshots show it reads); the dark
   /// run also shows the row with Other….
-  private func dismissSwipe(_ variant: String) {
-    let app = launch()
+  private func dismissSwipe(_ shade: Shade) {
+    let app = launch(shade.arguments)
     let other = app.buttons["other-\(id)"]
     XCTAssertTrue(other.waitForExistence(timeout: 10))
-    shot("row-\(variant)")
+    shot("row-\(shade.rawValue)", shade)
     app.staticTexts["subtitle-\(id)"].swipeLeft()
     XCTAssertTrue(app.buttons["dismiss-\(id)"].waitForExistence(timeout: 5))
-    shot("dismiss-swipe-\(variant)")
+    shot("dismiss-swipe-\(shade.rawValue)", shade)
   }
 
-  func testDismissSwipeActionLight() {
-    XCUIDevice.shared.appearance = .light
-    dismissSwipe("light")
-  }
+  func testDismissSwipeActionLight() { dismissSwipe(.light) }
 
-  func testDismissSwipeActionDark() {
-    XCUIDevice.shared.appearance = .dark
-    defer { XCUIDevice.shared.appearance = .light }
-    dismissSwipe("dark")
-  }
+  func testDismissSwipeActionDark() { dismissSwipe(.dark) }
 
   func testOtherSendsWordsAndTheRequestStays() {
     let app = launch(["-bosunOpen", id])

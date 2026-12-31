@@ -6,39 +6,31 @@ import XCTest
 final class GroundUITests: XCTestCase {
   override func setUp() {
     continueAfterFailure = false
-    XCUIDevice.shared.appearance = .light
-  }
-
-  override func tearDown() {
-    XCUIDevice.shared.appearance = .light
   }
 
   /// The demo with nothing at all: no requests, no Macs, no History.
-  private func launch(_ tab: String) -> XCUIApplication {
+  private func launch(_ tab: String, _ shade: Shade) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunDemoEmpty", "-bosunTab", tab]
+    app.launchArguments = ["-bosunDemo", "-bosunDemoEmpty", "-bosunTab", tab] + shade.arguments
     app.launch()
     return app
   }
 
-  private func emptyScreens(_ expected: [Int], _ mode: String) {
-    let waiting = launch("waiting")
+  private func emptyScreens(_ expected: [Int], _ shade: Shade) {
+    let waiting = launch("waiting", shade)
     XCTAssertTrue(waiting.staticTexts["Nothing waiting"].waitForExistence(timeout: 10))
-    assertGround(expected, "Waiting, nothing waiting, \(mode)")
+    assertGround(expected, "Waiting, nothing waiting, \(shade.rawValue)")
     waiting.terminate()
-    let history = launch("history")
+    let history = launch("history", shade)
     XCTAssertTrue(history.staticTexts["No answers yet"].waitForExistence(timeout: 10))
-    assertGround(expected, "History, no answers yet, \(mode)")
+    assertGround(expected, "History, no answers yet, \(shade.rawValue)")
     history.terminate()
-    let macs = launch("macs")
+    let macs = launch("macs", shade)
     XCTAssertTrue(macs.descendants(matching: .any)["macs-empty"].firstMatch.waitForExistence(timeout: 10))
-    assertGround(expected, "Macs, none yet, \(mode)")
+    assertGround(expected, "Macs, none yet, \(shade.rawValue)")
   }
 
-  func testEmptyScreensAreOnTheGroundInLight() { emptyScreens(Ground.light, "light") }
+  func testEmptyScreensAreOnTheGroundInLight() { emptyScreens(Ground.light, .light) }
 
-  func testEmptyScreensAreOnTheGroundInDark() {
-    XCUIDevice.shared.appearance = .dark
-    emptyScreens(Ground.dark, "dark")
-  }
+  func testEmptyScreensAreOnTheGroundInDark() { emptyScreens(Ground.dark, .dark) }
 }

@@ -8,11 +8,6 @@ import XCTest
 final class ScheduleEditUITests: XCTestCase {
   override func setUp() {
     continueAfterFailure = false
-    XCUIDevice.shared.appearance = .light
-  }
-
-  override func tearDown() {
-    XCUIDevice.shared.appearance = .light
   }
 
   private static let big = [
@@ -35,8 +30,9 @@ final class ScheduleEditUITests: XCTestCase {
     return app
   }
 
-  private func shot(_ name: String, _ variant: String) {
+  private func shot(_ name: String, _ variant: String, _ shade: Shade = .light) {
     let screenshot = XCUIScreen.main.screenshot()
+    assertShade(shade, screenshot, "\(name)-\(variant)")
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = "schedule-edit-\(name)-\(variant)"
     attachment.lifetime = .keepAlways
@@ -97,21 +93,18 @@ final class ScheduleEditUITests: XCTestCase {
 
   // MARK: Screenshots
 
-  private func shots(_ variant: String, extra: [String] = []) {
-    let app = openEditor("Home", extra)
-    shot("editor", variant)
+  private func shots(_ shade: Shade) {
+    let app = openEditor("Home", shade.arguments)
+    shot("editor", shade.rawValue, shade)
     app.buttons["edit-day-S"].tap()
     app.buttons["schedule-review"].tap()
     XCTAssertTrue(element(app, "command-sentence").waitForExistence(timeout: 5))
-    shot("review", variant)
+    shot("review", shade.rawValue, shade)
   }
 
-  func testShotsLight() { shots("light") }
+  func testShotsLight() { shots(.light) }
 
-  func testShotsDark() {
-    XCUIDevice.shared.appearance = .dark
-    shots("dark")
-  }
+  func testShotsDark() { shots(.dark) }
 
   func testShotsLarge() {
     let app = openEditor("Home", Self.big)
@@ -121,9 +114,10 @@ final class ScheduleEditUITests: XCTestCase {
   }
 
   func testShotsPassword() {
-    _ = openEditor("Studio")
-    shot("password", "light")
-    XCUIDevice.shared.appearance = .dark
-    shot("password", "dark")
+    for shade in [Shade.light, .dark] {
+      let app = openEditor("Studio", shade.arguments)
+      shot("password", shade.rawValue, shade)
+      app.terminate()
+    }
   }
 }
