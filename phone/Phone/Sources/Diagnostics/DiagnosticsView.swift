@@ -28,6 +28,8 @@ struct DiagnosticsView: View {
       case .card: CardPreviewView()
       }
     }
+    // Behind the strip and the Card page, which bring none of their own.
+    .background(Palette.ground)
     .navigationBarTitleDisplayMode(.inline)
   }
 }

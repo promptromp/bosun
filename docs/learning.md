@@ -99,7 +99,7 @@ Your own instructions for the analysis go in `learn.md` in the config folder; bo
 <summary>Everything the digest holds</summary>
 
 For every bosun window, including the orchestrator's daily conversations, it reads the window's Claude Code
-transcripts in the time window and keeps who sent each prompt (you or bosun, and whether it arrived while the
+transcripts in the time window and keeps who sent each prompt (you, bosun or a subagent, and whether it arrived while the
 session was busy), permission prompts and how long they waited, refused and failed tool calls, guard denials,
 questions to you, the `bosun` commands run and the end of each turn. Then the ledger's history, the bosun logs
 (repeated lines collapsed), the watchdog's alerts, deterministic ledger checks (overlapping outreach, `info-ack`

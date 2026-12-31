@@ -42,12 +42,16 @@ evidence rather than static framework files.
 
 1. `lib/learn_digest.py` builds a compact, redacted **digest** of the window. Per session it keeps
    what tells a story and drops the rest (file reads, diffs, ordinary shell output): who sent each
-   prompt (the user, or bosun: check-ins, delegations, drain prompts; and whether it arrived
+   prompt (the user; bosun: check-ins, delegations, events, drain prompts and whatever `bosun send`
+   pasted; a subagent handing back; or a command or notice; and whether it arrived
    while the session was busy, into a running turn, or never), permission prompts with how long
    they waited, rejections with what the user said, guard denials, questions to the user, failed
    tool calls, every `bosun` command, and the end of each turn. A session with more than
    `BOSUN_LEARN_MAX_EVENTS` keeps the most telling ones (prompts and permission events before
-   errors before replies). Then the ledger's history in the window, the open items,
+   errors before replies). Who sent a prompt is `activity.sender`, the check the windows' prompt hook
+   uses to decide what I said, so the two agree. What bosun pasted is known for 30 hours
+   (`events.PASTED_HOURS`): in an older stretch, a plain `bosun send` message reads as the user's.
+   Then the ledger's history in the window, the open items,
    **deterministic ledger checks** (`lib/learn_checks.py`: open outreach that overlaps other
    outreach by parent, recipient and subject or by Slack conversation; outreach that expects no
    reply but waits for one; a security-sensitive subject addressed to a channel rather than a DM;

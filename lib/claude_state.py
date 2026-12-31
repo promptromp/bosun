@@ -1111,7 +1111,8 @@ class Event:
 
     prompt      a message to the session (origin: typed; queued: it arrived while the session was
                 busy and waited for the turn to end; mid-turn: it arrived while busy and was added to
-                the running turn; undelivered: it arrived while busy and was never delivered)
+                the running turn; undelivered: it arrived while busy and was never delivered;
+                whole: its whole text, when <text> is cut)
     tool-error  a tool call that failed
     rejected    a tool call you refused at its permission prompt (text: what you said, if anything)
     permission  a permission prompt you answered (waited: seconds from the call to the answer,
@@ -1130,6 +1131,12 @@ class Event:
     waited: float | None = None
     origin: str = ""
     failed: bool = False
+    whole: str = ""
+
+
+def prompt_event(at: datetime, text: str, origin: str) -> Event:
+    cut = short(text, TEXT_LIMIT)
+    return Event(at, "prompt", cut, origin=origin, whole=text if len(text) > TEXT_LIMIT else "")
 
 
 def short(text: str, limit: int = SUMMARY_LIMIT) -> str:
@@ -1552,7 +1559,7 @@ class TranscriptReader:
         if origin == "queued":
             # Picked up from the queue when its turn began: not lost after all.
             self.queued = {k: v for k, v in self.queued.items() if prompt_text(k) != text}
-        self.emit(Event(at, "prompt", short(text, TEXT_LIMIT), origin=origin))
+        self.emit(prompt_event(at, text, origin))
 
     def on_result(self, entry: dict[str, Any], result: dict[str, Any], at: datetime) -> None:
         call = self.calls.get(str(result.get("tool_use_id")), ToolCall(at, "?", ""))
@@ -1588,14 +1595,7 @@ class TranscriptReader:
             self.queued[content] = at
         elif operation == "remove" and content in self.queued:
             # Delivered into the running turn: it never becomes a prompt entry of its own.
-            self.emit(
-                Event(
-                    self.queued.pop(content),
-                    "prompt",
-                    short(prompt_text(content), TEXT_LIMIT),
-                    origin="mid-turn",
-                )
-            )
+            self.emit(prompt_event(self.queued.pop(content), prompt_text(content), "mid-turn"))
         elif operation == "dequeue":
             self.queued.pop(next(iter(self.queued), ""), None)
 
@@ -1631,7 +1631,7 @@ class TranscriptReader:
 
     def finish(self) -> list[Event]:
         for content, at in self.queued.items():
-            self.emit(Event(at, "prompt", short(prompt_text(content), TEXT_LIMIT), origin="undelivered"))
+            self.emit(prompt_event(at, prompt_text(content), "undelivered"))
         self.queued.clear()
         return sorted(self.events, key=lambda e: e.at)
 
