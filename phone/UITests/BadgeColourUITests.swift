@@ -8,11 +8,6 @@ import XCTest
 final class BadgeColourUITests: XCTestCase {
   override func setUp() {
     continueAfterFailure = false
-    XCUIDevice.shared.appearance = .light
-  }
-
-  override func tearDown() {
-    XCUIDevice.shared.appearance = .light
   }
 
   /// The pixels around the Waiting tab, where its badge sits (it overhangs the button's top and trailing edges).
@@ -31,15 +26,17 @@ final class BadgeColourUITests: XCTestCase {
     pixel[0] > 200 && (140...200).contains(pixel[1]) && pixel[2] < 110
   }
 
-  private func assertAmberBadge(_ mode: String) {
+  private func assertAmberBadge(_ shade: Shade) {
+    let mode = shade.rawValue
     let app = XCUIApplication()
-    app.launchArguments = ["-bosunDemo", "-bosunTab", "waiting"]
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "waiting"] + shade.arguments
     app.launch()
     XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
     if !app.hasTabBar {
       // The drawn count has no badge to say it to VoiceOver: the tab's label does.
       XCTAssertEqual(app.tab(.waiting).label, "Waiting, 5 waiting")
     }
+    assertShade(shade, XCUIScreen.main.screenshot(), "Waiting's badge")
     let pixels = badgeArea(app)
     let red = pixels.filter(isRed).count
     let amber = pixels.filter(isAmber).count
@@ -47,10 +44,7 @@ final class BadgeColourUITests: XCTestCase {
     XCTAssertEqual(red, 0, "\(mode): the badge is the system's red (\(red) pixels), not amber")
   }
 
-  func testTheBadgeIsAmberInLight() { assertAmberBadge("light") }
+  func testTheBadgeIsAmberInLight() { assertAmberBadge(.light) }
 
-  func testTheBadgeIsAmberInDark() {
-    XCUIDevice.shared.appearance = .dark
-    assertAmberBadge("dark")
-  }
+  func testTheBadgeIsAmberInDark() { assertAmberBadge(.dark) }
 }

@@ -199,6 +199,9 @@ final class WaitingUITests: XCTestCase {
       first.tap()
       waitUntil("\(id) is snoozed") { !row(app, id).exists }
     }
+    // Snoozing the last cards leaves a small screen (the iPhone SE) at the list's end, the line above it and so not
+    // made: the tab's tap goes back to the top.
+    app.tab(.waiting).tap()
     let nothing = app.staticTexts["waiting-nothing"]
     XCTAssertTrue(nothing.waitForExistence(timeout: 10))
     XCTAssertEqual(nothing.label, "Nothing needs you \u{00B7} 5 snoozed")

@@ -94,12 +94,15 @@ and is the file sent to the owner with the pull request. A person sees what no r
 picture that reads wrong.
 
 **A dark picture is dark** (task:2026-12-30/bfy39w). The gallery used to set the phone's appearance
-(`XCUIDevice.shared.appearance`), which iOS 27's Simulator takes, reports back and ignores: the iPhone's dark
-pictures equalled their light ones, and nothing said so. Now the app is launched with its own Appearance chosen
-(`-bosunAppearance`, `UITests/Shade.swift`), and every picture is checked for it by its mean brightness, under half
-for dark and over it for light, so a dark picture that equals its light one fails its test, and `phone/build.sh
-gallery` exits 1 after making the page. `ShotUITests` and `MacsUITests` launch and check the same way. Comparing the
-pairs themselves would need both to have been taken, and a clock or a spinner that differs would hide the fault.
+(`XCUIDevice.shared.appearance`), which an iOS 27 Simulator just made takes, reports back and ignores until it
+has been restarted once: the iPhone's dark pictures equalled their light ones, and nothing said so. Now the
+app is launched with its own Appearance chosen (`-bosunAppearance`, `UITests/Shade.swift`), and every picture
+is checked for it by its mean brightness, under half for dark and over it for light, so a dark picture that
+equals its light one fails its test, and `phone/build.sh gallery` exits 1 after making the page.
+`ShotUITests`, `MacsUITests` and the other suites that test dark mode launch the same way, and check their
+pictures or the colours in them. Only `AppearanceUITests` sets the phone's own appearance, to test that the
+app follows it; on a Simulator that stays light it skips that test and says to restart it. Comparing the pairs
+themselves would need both to have been taken, and a clock or a spinner that differs would hide the fault.
 
 ## The shared components
 

@@ -55,6 +55,15 @@ final class AppearanceUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Nothing waiting"].waitForExistence(timeout: 10))
   }
 
+  /// Whether the phone itself is dark, by Apple's Settings, which has no appearance of its own.
+  private func phoneIsDark() -> Bool {
+    let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+    settings.launch()
+    defer { settings.terminate() }
+    XCTAssertTrue(settings.navigationBars.firstMatch.waitForExistence(timeout: 20), "Settings didn't open")
+    return XCUIScreen.main.screenshot().image.cgImage.flatMap(Shade.brightness).map(Shade.dark.holds) ?? false
+  }
+
   func testSystemIsTheDefault() {
     let app = launchSettings()
     XCTAssertTrue(appearancePicker(app).buttons["System"].isSelected)
@@ -71,8 +80,13 @@ final class AppearanceUITests: XCTestCase {
     assertGround(Ground.dark, "Waiting, Dark on a light phone")
   }
 
-  func testLightOnADarkPhoneThenSystemAgain() {
+  /// Needs a phone that is really dark. An iOS 27 Simulator just made takes the setter below, reports it back and
+  /// stays light until it has been restarted once. Apple's Settings says which it is, so an app that doesn't follow a
+  /// dark phone fails here and isn't skipped.
+  func testLightOnADarkPhoneThenSystemAgain() throws {
     XCUIDevice.shared.appearance = .dark
+    try XCTSkipUnless(
+      phoneIsDark(), "the phone stayed light: restart the Simulator (simctl shutdown, boot), run again")
     let app = launchSettings()
     choose(app, "Light")
     assertGround(Ground.light, "Settings, Light on a dark phone", across: sheetMargin(app), down: 0.6)
