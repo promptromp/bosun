@@ -4180,10 +4180,16 @@ box_window halftyped "half typed"
 # (No wait here: send_waiting below shows the wait, and what ends it.)
 check "send refuses unsent text in the input line once its wait is over" fails_with "input line holds unsent text (half typed)" \
   env BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item halftyped hello
+queued_hint="Press up to edit queued messages" # Claude Code's own, in the empty box while messages are queued
+box_window hintinside "what does $queued_hint mean"
+check "... and the queued-messages hint's words inside a longer typed line" fails_with "input line holds unsent text (what does $queued_hint mean)" \
+  env BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item hintinside hello
+tmux -L "$SOCKET" kill-window -t "=smoke:hintinside"
 box_window emptybox ""
 check "send pastes into an empty input line" contains "$("$BOSUN" send --no-item emptybox hello 2>&1)" "delivered to smoke:emptybox"
 # A busy fake Claude that queues what arrives (Claude Code 2.1.337): the message stays shown in its input box
-# until the turn ends, and its transcript has the queue's enqueue entry. With $1=no, it writes no entry.
+# until the turn ends, and its transcript has the queue's enqueue entry. With $1=no, it writes no entry; with
+# $1=hint, its box shows the queued-messages hint before (an earlier message waits) and after, as Claude Code's does.
 cat >"$WORK/queue-claude" <<FAKE
 #!/bin/bash
 id="queue-\$\$"
@@ -4191,9 +4197,10 @@ printf '{"pid":%d,"status":"busy","sessionId":"%s","cwd":"%s"}' \$\$ "\$id" "\$(
 project="\$HOME/.claude/projects/\$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
 mkdir -p "\$project"
 rule="\$(printf '%.0s─' {1..40})"
-printf '%s\n❯ \n%s\n' "\$rule" "\$rule"
+hint="" && [ "\${1:-}" = hint ] && hint="$queued_hint"
+printf '%s\n❯ %s\n%s\n' "\$rule" "\$hint" "\$rule"
 read -r line
-printf '\033[2J\033[H%s\n❯ %s\n%s\n' "\$rule" "\$line" "\$rule"
+printf '\033[2J\033[H%s\n❯ %s\n%s\n' "\$rule" "\${hint:-\$line}" "\$rule"
 [ "\${1:-}" = no ] && exec sleep 600
 stamp="\$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
 python3 -c 'import json,sys; print(json.dumps({"type":"queue-operation","operation":"enqueue","timestamp":sys.argv[1],"content":sys.argv[2]}))' "\$stamp" "\$line" >>"\$project/\$id.jsonl"
@@ -4212,6 +4219,11 @@ check "... and for the relay (the phone), ends with how: queued, which the phone
   out="$(BOSUN_VIA_RELAY=1 "$1" send --no-item relayqueue - <<<"rebase on main" 2>/dev/null)" &&
   [ "$(printf "%s\n" "$out" | tail -1)" = "delivery: queued" ]' _ "$BOSUN"
 tmux -L "$SOCKET" kill-window -t "=smoke:relayqueue"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n hinting "$WORK/queue-claude hint; sleep 1"
+wait_for 30 claude_in hinting
+check "send pastes at the queued-messages hint at once, and says the message was queued, not taken" contains \
+  "$(BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item hinting "rebase on main" 2>&1)" "delivered to smoke:hinting (queued:"
+tmux -L "$SOCKET" kill-window -t "=smoke:hinting"
 tmux -L "$SOCKET" new-window -d -t "=smoke:" -n stuck "$WORK/queue-claude no; sleep 1"
 wait_for 30 claude_in stuck
 check "... and still fails when the transcript has no such message" fails_with "is still in window 'stuck''s input line" \

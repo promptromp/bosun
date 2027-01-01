@@ -127,12 +127,15 @@ from screen_text import NBSP, box_lines, visible
 
 
 PROMPT_MARK = "\u276f"  # the input line's prompt mark
+QUEUED_HINT = "Press up to edit queued messages"  # in its empty box while messages are queued
 UNKNOWN_COMMAND = "Unknown command"
 
 
 # ---- the screen --------------------------------------------------------------------------------
 # Claude Code's input box is the line starting with the prompt mark right under a horizontal rule, plus
 # any continuation lines down to the next rule. Text it draws faint (a placeholder suggestion) is not typed.
+# QUEUED_HINT, which it shows in the empty box while messages wait for its turn to end, reads as typed text
+# (send's log had it 82 times by 2026-12-31): only a box holding exactly that is it (Screen.queued_hint).
 # It has no questions to read: a window waiting on one shows the status `waiting`.
 
 
@@ -254,6 +257,7 @@ PROFILE = Profile(
         never_asks,
         unknown_command_lines,
         permission=claude_prompts.permission_asks,
+        queued_hint=QUEUED_HINT,
     ),
     connectors="connectors_claude",
     plugins="plugins_claude",

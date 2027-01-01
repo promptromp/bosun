@@ -42,6 +42,7 @@ load_config
 need_profiles # here, so the agent lookups in substitutions below do not each read them
 
 SESSION="$BOSUN_SESSION_NAME"
+INPUT_QUEUED=6 # lib/pane_input.py typed: empty but for the agent's hint that messages are queued
 PASTE_SETTLE_SECONDS=0.5
 START_POLL_SECONDS=0.25
 FAILED_START_OUTPUT_LINES=8
@@ -155,8 +156,8 @@ wait_until_pasteable() { # <window> <window_id> <pane_id> <pane_pid> <agent_pid>
 
 # Fails unless the agent in pane <id> took the prompt: no new "Unknown command" reply (the paste
 # ran as a slash command) and, where the input line can be read, the line emptied, or the agent's own record
-# says it took the message after <since> (a busy Claude Code queues it and leaves it shown in the input line
-# until its turn takes it). Prints "queued" for that, "taken" otherwise.
+# says it took the message after <since> (a busy Claude Code queues it and leaves it, or its hint that messages
+# are queued, shown in the input line until its turn takes it). Prints "queued" for that, "taken" otherwise.
 confirm_taken() { # <window> <pane_id> <rejected count before> <agent> <agent_pid> <since> <message>
   local deadline=$((SECONDS + BOSUN_SEND_CONFIRM_SECONDS)) status
   while :; do
@@ -164,7 +165,7 @@ confirm_taken() { # <window> <pane_id> <rejected count before> <agent> <agent_pi
       die "window '$1' ran the paste as an unknown command, so the message was not delivered; send it again"
     input_line "$2" "$4" >/dev/null
     status=$?
-    [ "$status" -ne "$INPUT_TYPED" ] && echo taken && return 0
+    [ "$status" -ne "$INPUT_TYPED" ] && [ "$status" -ne "$INPUT_QUEUED" ] && echo taken && return 0
     printf '%s' "$7" | agent_state received "$5" "$6" && echo queued && return 0
     [ "$SECONDS" -lt "$deadline" ] ||
       die "the message is still in window '$1''s input line after ${BOSUN_SEND_CONFIRM_SECONDS}s; it was not submitted"

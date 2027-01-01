@@ -20,6 +20,7 @@ RULE = "─" * 60
 NAMED_RULE = "─" * 50 + " alpha-2026-01-05-1 ─"
 MARK, NBSP = "\u276f", screen_text.NBSP
 DIM, RESET, GREY = "\x1b[2m", "\x1b[0m", "\x1b[38;5;244m"
+HINT = "Press up to edit queued messages"  # Claude Code's, in its empty box while messages are queued
 
 
 CLAUDE, CODEX_SCREEN = AGENTS["claude"].PROFILE.screen, AGENTS["codex"].PROFILE.screen
@@ -326,6 +327,24 @@ class MainTest(unittest.TestCase):
         question = "  enter continue · esc quit\n"
         self.assertEqual(self.run_main("question", question, "codex")[0], 0)
         self.assertEqual(self.run_main("question", question, "claude")[0], pane_input.EXIT_TYPED)
+
+    def test_claudes_queued_messages_hint_is_no_typed_text(self) -> None:
+        # Drawn as plain text, as it reached send's log ("its input line holds unsent text (Press up ...)").
+        for line in (f"{MARK} {HINT}", f"{MARK}{NBSP}{HINT}   "):
+            for harness in (("claude",), ()):
+                with self.subTest(line=line, harness=harness):
+                    found = self.run_main("typed", screen(line), *harness)
+                    self.assertEqual(found, (pane_input.EXIT_QUEUED, ""))
+
+    def test_text_i_typed_is_typed_text_with_the_hints_words_in_it_too(self) -> None:
+        for box in (["fix the build"], [f"why does it say {HINT}"], [f"{HINT}?"], [HINT, "  and more"]):
+            with self.subTest(box=box):
+                code, typed = self.run_main("typed", screen(f"{MARK} {box[0]}", *box[1:]), "claude")
+                self.assertEqual((code, typed), (pane_input.EXIT_TYPED, "\n".join(box) + "\n"))
+
+    def test_another_agents_box_holding_the_hints_words_is_typed_text(self) -> None:
+        capture = f"{CODEX} {HINT}\n{CODEX_STATUS}"
+        self.assertEqual(self.run_main("typed", capture, "codex")[0], pane_input.EXIT_TYPED)
 
     def test_typed_without_harness_finds_either_box(self) -> None:
         self.assertEqual(self.run_main("typed", screen(f"{MARK} hi")), (pane_input.EXIT_TYPED, "hi\n"))

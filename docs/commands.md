@@ -273,7 +273,8 @@ shows for a window it leaves running.
   opens while `send` waits. It waits while someone typed in that window within `BOSUN_SEND_TYPING_MINUTES`, its
   input line holds unsent text or a pane beside it, or a view in its place, may have the keys (a Codex window's
   sidebar with the keys takes a paste in its search, and fills a pane narrower than 100 columns), up to `BOSUN_SEND_WAIT_SECONDS`, and fails unless Claude took the prompt, so the
-  caller resends. A busy Claude queues the message and keeps showing it in its input line until its turn ends; when
+  caller resends. Claude Code's own hint in an empty input line, `Press up to edit queued messages`, is not unsent
+  text. A busy Claude queues the message and keeps showing it in its input line until its turn ends; when
   the session's transcript has it, queued since the paste, it counts as delivered (the log says "queued"), so
   `delegate` records the hand-over. A message of `-` is read from stdin.
 - **`send --new`** opens a new window; **`send --start`** starts Claude in a window that has none, in its folder from
