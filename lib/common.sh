@@ -2637,7 +2637,7 @@ INPUT_ELSEWHERE=5 # lib/pane_input.py typed: a paste would not reach the input l
 
 # The text in the agent's input line in window or pane <id> (lib/pane_input.py); exit 0 empty, 3 text, 4 no
 # input line found (not a screen we can read: the checks are skipped), 5 a paste would not reach it (another
-# pane beside it may have the keys), printing why.
+# pane beside it may have the keys), printing why, 6 empty but for the agent's hint that messages are queued.
 input_line() { # <pane> [agent]: read as that agent shows its screen; with none, as any agent does
   local args=(typed)
   [ -z "${2:-}" ] || args+=(--harness "$2")

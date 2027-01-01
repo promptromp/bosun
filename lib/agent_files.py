@@ -169,6 +169,8 @@ class Screen:
     # what the permission dialog open on it asks about (the command, or the question of one about something
     # else), from a capture alone: no record or launch mark needed; None: no such dialog
     permission: Callable[[str], str | None] = no_permission
+    # the hint it shows in its empty input box while messages are queued, drawn as typed text is; "": none
+    queued_hint: str = ""
 
 
 class Whose(StrEnum):

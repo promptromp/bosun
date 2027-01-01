@@ -16,7 +16,8 @@ window's agent, without it every agent's reader. The capture of `typed` keeps it
                                              Exit 0: the box is empty; 3: it holds text; 4: no input box
                                              found (without --harness: the first agent's box found); 5: a
                                              paste would not reach the box (another pane may have the keys),
-                                             printing why
+                                             printing why; 6: the box is empty but for the agent's own hint
+                                             that messages are queued (Screen.queued_hint)
     pane_input.py rejected [--harness <h>]   stdin: a plain capture; prints the lines saying a pasted
                                              prompt ran as an unknown command
     pane_input.py question [--harness <h>]   stdin: a plain capture; exit 0 if the agent is asking
@@ -36,7 +37,7 @@ from agent_files import Screen
 from agent_state import AGENTS
 
 
-EXIT_EMPTY, EXIT_TYPED, EXIT_NO_BOX, EXIT_ELSEWHERE, EXIT_USAGE = 0, 3, 4, 5, 2
+EXIT_EMPTY, EXIT_TYPED, EXIT_NO_BOX, EXIT_ELSEWHERE, EXIT_QUEUED, EXIT_USAGE = 0, 3, 4, 5, 6, 2
 COMMANDS = ("typed", "rejected", "question")
 USAGE = "usage: pane_input.py typed|rejected|question [--harness <agent>] < capture"
 
@@ -52,6 +53,13 @@ def typed_text(capture: str, harness: str | None = None) -> str | None:
     """The text typed in the input box of <capture> ("" when empty); None if no box is found."""
     lines = capture.splitlines()
     return next((text for screen in screens(harness) if (text := screen.typed(lines)) is not None), None)
+
+
+def shows_queued_hint(capture: str, harness: str | None = None) -> bool:
+    """Whether all the input box of <capture> holds is its agent's hint that messages are queued."""
+    lines = capture.splitlines()
+    hinting = [screen for screen in screens(harness) if screen.queued_hint]
+    return any(screen.typed(lines) == screen.queued_hint for screen in hinting)
 
 
 def keys_elsewhere(capture: str, harness: str | None = None) -> str | None:
@@ -92,6 +100,8 @@ def run(command: str, capture: str, harness: str | None) -> int:
         if why := keys_elsewhere(capture, harness):
             print(why)
             return EXIT_ELSEWHERE
+        if shows_queued_hint(capture, harness):
+            return EXIT_QUEUED
         text = typed_text(capture, harness)
         if text is None:
             return EXIT_NO_BOX
